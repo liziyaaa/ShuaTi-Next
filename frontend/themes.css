@@ -1,13 +1,13 @@
 :root {
   color-scheme: light;
   --app-max-width: 520px;
-  --bg: #f5f7fb;
+  --bg: #f5f7fc;
   --surface: #ffffff;
   --surface-soft: #eef4ff;
-  --text: #111827;
+  --text: #141722;
   --muted: #667085;
   --line: #dbe3ef;
-  --primary: #2563eb;
+  --primary: #006ce5;
   --primary-strong: #1d4ed8;
   --primary-soft: #dbeafe;
   --success: #16a34a;

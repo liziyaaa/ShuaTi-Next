@@ -1,12 +1,12 @@
 from django.contrib import admin
-from .models import Invite, Share
 
-admin.site.site_header = "我爱刷题 · 校内管理"
+from .models import Share
+
+admin.site.site_header = "我爱刷题 · 平台管理"
 
 
-@admin.register(Invite)
-class InviteAdmin(admin.ModelAdmin):
-    list_display = ("code", "remaining", "publisher", "expires")
+admin.site.site_title = "我爱刷题"
+admin.site.index_title = "平台管理"
 
 
 @admin.register(Share)

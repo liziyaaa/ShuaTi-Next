@@ -4,15 +4,15 @@
 
 ## 当前状态
 
-**2026-12-17 · 基于 [330953d](https://github.com/liziyaaa/ShuaTi-Next/commit/330953d543324b62ad0da93373e33c8fd9df920b) 核对。** 这是源码快照。接手时先比对后续提交，尤其留意是否有另一台机器正在提交注册、导入或界面改版。
+**2026-12-17 · 开放注册和移动端改版。** 代码版本见修改记录和提交历史，部署版本需独立核实。
 
-| 范围 | 该提交已有功能 | 后续方向和核实点 |
+| 范围 | 当前功能 | 后续方向和核实点 |
 | --- | --- | --- |
 | 学习 | 访客练习、题库管理、错题收藏、模拟考试与续练、备份恢复、PWA 离线缓存 | 保持无账号可练习。真机检查安装、断网重开和升级续练。 |
-| 导入 | Excel、多工作表、旧版完整备份 v2、错题与收藏 JSON、新版完整备份 | 用获授权的旧版真实文件在本地验证 v1 兼容性。不把新版 v1 备份和不同的旧版 JSON 混为一谈。 |
-| 账号 | 用户名、密码、邀请码，Django 管理后台 | 已提出改为邮箱或手机号加密码注册，初期只校验格式。账号标识不能用作已验证的归属证明。核对前后端、旧账号登录、权限和管理员可见字段。 |
+| 导入 | Excel、旧版 v1/v2、错题与收藏 JSON、新版完整备份。已逐题核对旧版 v1，文件顺序和题目顺序分开处理。 | 首次导入旧 JSON 默认保留重复题，避免跨章节去重丢题。仍需区分新版备份 format 字段。 |
+| 账号 | 邮箱或中国大陆手机号加密码，旧用户名可登录。管理概览按账号显示已同步答题、考试和活跃数据。 | 只校验格式，不验证归属。没有自助找回，不得据此授予权限或重置密码。 |
 | 分享与同步 | 题库码、共享版本、手动更新、按账号增量同步 | 共享内容与个人答题记录始终分开。注册权限、发布权限和后台权限分别判断。 |
-| 界面 | 题库、刷题、发现、错题、我的五个入口，含内置示例 | 后续倾向简洁的 iOS 液态玻璃风格，减少小字说明，突出主操作。验收优先使用已有题库，不再新增面向用户的演示题库。 |
+| 界面 | iOS 浮动导航、分组章节、底部弹窗和答题操作栏，移除内置示例题库及 Excel 示例页。 | 使用 Framework7 9.4.0 局部样式，保留降动效设置，勿提交私有题库。 |
 | 运行 | 已有同域 HTTPS、部署、证书续期和备份脚本 | 线上实际提交需另行核实。升级已有站点前先备份数据库，检查可恢复性。 |
 
 上表右栏记录需求和待核实事项，不自动触发开发或部署。接手具体任务时，把已核实完成的事项移入现状，留存影响后续决策的原因。
@@ -33,6 +33,7 @@
 | Excel、JSON 和题型 | [xlsx.js](../frontend/xlsx.js) 的 `sheets`、[import.js](../frontend/import.js) 的 `readFile`、`parseRow`、`legacy` | `app.js` 的 `preview`、[模板生成脚本](../tests/template.py)、[导入测试](../tests/import.test.js) |
 | 本机保存、判题、冲突和备份 | [data.js](../frontend/data.js) 的 `persist`、`materialize`、`correct`、`validateBackup` | `app.js` 的 `save`、`rebuild`、`backup` |
 | 登录、同步、分享 | `app.js` 的 `auth`、`sync`、`share` 与 `data.js` 的 `call` | [路由](../backend/config/urls.py)、[接口与校验](../backend/study/api.py)、[数据模型](../backend/study/models.py)、[后台](../backend/study/admin.py) |
+| 账号格式与用户数据 | [客户端校验](../frontend/account.js)、[服务端校验](../backend/study/accounts.py)、[数据概览](../backend/study/dashboard.py) | [管理页](../backend/study/templates/admin/overview.html)，仅限授权员工。仅统计非员工账号，活跃指登录或上传。 |
 | 桌面安装、缓存、更新 | [应用清单](../frontend/manifest.webmanifest)、[Service Worker](../frontend/sw.js) | `app.js` 的 `boot`、[Caddy 配置](../deploy/Caddyfile) |
 | 环境、数据库、发布 | [设置](../backend/config/settings.py)、[依赖](../requirements.txt) | [部署](../deploy/install.sh)、[备份](../deploy/backup.sh)、[续期](../deploy/renew.sh) |
 

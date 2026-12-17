@@ -1,9 +1,14 @@
 """Integration suite for a disposable local DB. Start runserver on 127.0.0.1:8108 first."""
 
-import os, shutil, tempfile, uuid, io
+import io
+import os
+import shutil
+import tempfile
+import uuid
 from pathlib import Path
-from playwright.sync_api import sync_playwright, expect
+
 from openpyxl import Workbook
+from playwright.sync_api import expect, sync_playwright
 
 base = "http://127.0.0.1:8108/"
 
@@ -75,12 +80,12 @@ with sync_playwright() as pw:
     p.locator("#file").set_input_files(
         Path(__file__).resolve().parents[1] / "frontend/template.xlsx"
     )
-    expect(p.locator("dialog")).to_contain_text("识别 6 题")
+    expect(p.locator("dialog")).to_contain_text("识别 0 题")
     button(p, "关闭")
     p.locator("#file").set_input_files(file())
     expect(p.locator("dialog")).to_contain_text("识别 3 题")
     button(p, "确认导入")
-    button(p, "开始练习")
+    p.locator("article [data-go=choose]").first.click()
     button(p, "开始作答")
     expect(p.locator("main")).not_to_contain_text("欧姆")
     visual(p, "fill")
@@ -110,6 +115,7 @@ with sync_playwright() as pw:
     button(p, "已掌握")
     button(p, "撤销")
     button(p, "题库")
+    button(p, "刷题")
     p.locator(".examlink").click()
     p.locator("dialog .line").first.click()
     button(p, "开始作答")
@@ -132,24 +138,25 @@ with sync_playwright() as pw:
         button(p2, "确认替换")
         expect(p2.locator("main")).to_contain_text("测试")
     print("XLSX, offline cold restart, favorites, review, exam, backup OK", flush=True)
-    if os.getenv("TEST_INVITE"):
-        name = "demo_" + uuid.uuid4().hex[:10]
-        password = uuid.uuid4().hex
+    if os.getenv("TEST_PUBLISHER"):
+        name = os.environ["TEST_PUBLISHER"]
+        password = os.environ["TEST_PASSWORD"]
 
         def sign(p, new):
             button(p, "我的")
             button(p, "登录 / 注册")
-            if new:
-                button(p, "使用邀请码注册")
-                p.locator("input[name=invite]").fill(os.environ["TEST_INVITE"])
             p.locator("[name=name]").fill(name)
             p.locator("[name=password]").fill(password)
-            button(p, "创建账号" if new else "登录")
-            expect(p.locator("dialog")).to_contain_text("同步与本机题库")
+            p.locator("dialog [type=submit]").click()
             if new:
+                expect(p.locator("dialog")).to_contain_text("同步与本机题库")
                 p.locator("dialog input[type=checkbox]").first.check()
-            button(p, "立即同步")
-            expect(p.locator("main")).to_contain_text("已同步所选题库")
+                with p.expect_response(
+                    lambda r: "/api/v1/sync/" in r.url and r.status == 200
+                ):
+                    button(p, "立即同步")
+            expect(p.locator("main")).to_contain_text(name)
+            expect(p.locator(".stats b").first).to_have_text("6")
 
         sign(p2, True)
         c3, p3 = launch(browser)
@@ -163,7 +170,7 @@ with sync_playwright() as pw:
         c4, p4 = launch(browser)
         p4.goto(url)
         button(p4, "保存到本机")
-        expect(p4.locator("article")).to_contain_text("已练 0 / 3")
+        expect(p4.locator("article")).to_contain_text("3 题")
         print("Two independent devices and guest share OK")
         button(p3, "发布新版本")
         expect(p3.locator("dialog")).to_contain_text("v2")
@@ -174,7 +181,7 @@ with sync_playwright() as pw:
         print("Explicit shared-bank update OK")
         button(p3, "关闭")
         c3.set_offline(True)
-        button(p3, "开始练习")
+        p3.locator("article [data-go=choose]").first.click()
         button(p3, "开始作答")
         p3.locator(".fill").fill("欧姆")
         button(p3, "提交答案")
@@ -190,5 +197,106 @@ with sync_playwright() as pw:
         expect(p2.locator("main")).to_contain_text("本机访客")
         expect(p2.locator(".stats b").first).to_have_text("6")
         print("Offline sync, duplicate replay and guest isolation OK")
+    if os.getenv("BANK_FILE"):
+        import json
+        import secrets
+
+        source = Path(os.environ["BANK_FILE"])
+        data = json.loads(source.read_text())
+        name = uuid.uuid4().hex[:9] + "@example.edu"
+        pw1 = uuid.uuid4().hex
+        c5, p5 = launch(browser, 390)
+        p5.set_default_timeout(15000)
+        button(p5, "登录")
+        button(p5, "注册新账号")
+        visual(p5, "sign")
+
+        def signup(page, account):
+            page.locator("[name=name]").fill(account)
+            page.locator("[name=password]").fill(pw1)
+            page.locator("[name=again]").fill(pw1)
+            button(page, "创建账号")
+
+        signup(p5, "abc#example.com")
+        expect(p5.locator("#sign-error")).to_contain_text("请输入有效")
+        signup(p5, name.upper())
+        expect(p5.locator("main")).to_contain_text(name)
+        button(p5, "题库")
+        p5.locator("#file").set_input_files(source)
+        expect(p5.locator("dialog")).to_contain_text(
+            f"识别 {len(data['questions'])} 题"
+        )
+        expect(p5.locator("[data-group]:checked")).to_have_count(len(data["banks"]))
+        p5.locator("[name=upload]").check()
+        visual(p5, "preview")
+        with p5.expect_response(
+            lambda r: "/api/v1/sync/" in r.url and r.status == 200, timeout=30000
+        ):
+            button(p5, "确认导入")
+            expect(p5.locator("article")).to_have_count(len(data["banks"]))
+            expect(p5.locator(".course")).to_have_count(
+                len({b["course"] for b in data["banks"]})
+            )
+        expect(p5.locator("#toast")).to_be_hidden(timeout=6000)
+        visual(p5, "courses")
+        p5.locator("summary").first.click()
+        visual(p5, "expanded")
+        p5.locator("article [data-go=choose]").first.click()
+        button(p5, "开始作答")
+        visual(p5, "practice")
+        q = p5.locator(".question h2").text_content()
+        record = next(t for t in data["questions"] if q in t["stem"])
+        assert record["type"] == "single"
+        with p5.expect_response(
+            lambda r: "/api/v1/sync/" in r.url and r.status == 200, timeout=20000
+        ):
+            p5.locator(".option[data-id=" + record["answer"] + "]").click()
+            expect(p5.locator(".feedback")).to_contain_text("回答正确")
+        visual(p5, "answer")
+        button(p5, "暂存退出")
+        c6, p6 = launch(browser, 1280)
+        button(p6, "登录")
+        p6.locator("[name=name]").fill(name)
+        p6.locator("[name=password]").fill(pw1)
+        p6.locator("dialog [type=submit]").click()
+        expect(p6.locator(".stats b").first).to_have_text("1", timeout=30000)
+        button(p6, "题库")
+        expect(p6.locator("article")).to_have_count(len(data["banks"]))
+        visual(p6, "restored")
+        c7, p7 = launch(browser, 320)
+        button(p7, "登录")
+        button(p7, "注册新账号")
+        signup(p7, "138123")
+        expect(p7.locator("#sign-error")).to_contain_text("请输入有效")
+        number = "139" + str(secrets.randbelow(10**8)).zfill(8)
+        signup(p7, "+86 " + number)
+        expect(p7.locator("main")).to_contain_text(number)
+        visual(p7, "profile")
+        button(p7, "退出")
+        button(p7, "退出登录")
+        button(p7, "登录 / 注册")
+        p7.locator("[name=name]").fill(number)
+        p7.locator("[name=password]").fill(pw1)
+        p7.locator("dialog [type=submit]").click()
+        expect(p7.locator("main")).to_contain_text(number)
+        print(
+            "Email and phone signup, validation, full import, synced bank and progress OK"
+        )
+        if os.getenv("TEST_PUBLISHER"):
+            p8 = browser.new_page(viewport=dict(width=1280, height=830))
+            p8.goto(base + "admin/overview/")
+            visual(p8, "admin-signin")
+            p8.locator("[name=username]").fill(os.environ["TEST_PUBLISHER"])
+            p8.locator("[name=password]").fill(os.environ["TEST_PASSWORD"])
+            p8.locator("[type=submit]").click()
+            expect(p8.locator("h1")).to_have_text("用户概览")
+            p8.locator("input[name=q]").fill(name)
+            button(p8, "查询")
+            expect(p8.locator("tbody tr")).to_have_count(1)
+            expect(p8.locator("tbody")).to_contain_text("100%")
+            visual(p8, "admin-stats")
+            p8.set_viewport_size(dict(width=375, height=810))
+            visual(p8, "admin-mobile")
+            print("Staff dashboard and learner stats match OK")
     assert not errors, errors
     browser.close()

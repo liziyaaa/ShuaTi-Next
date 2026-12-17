@@ -1,6 +1,9 @@
 """Bounded test against a disposable PostgreSQL database, never real accounts."""
 
-import os, sys, time, uuid
+import os
+import sys
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import median
@@ -13,9 +16,9 @@ import django
 
 django.setup()
 from django.conf import settings
-from django.test import Client
 from django.contrib.auth.models import User
 from django.db import connections
+from django.test import Client
 from study.models import Event
 
 if User.objects.exists() or Event.objects.exists():
@@ -32,9 +35,6 @@ def client(n):
     return c
 
 
-clients = [client(n) for n in range(6)]
-
-
 def send(c, resource, **data):
     response = c.post(
         "/api/v1/" + resource + "/", data, content_type="application/json", secure=True
@@ -44,18 +44,30 @@ def send(c, resource, **data):
 
 
 bank = uid()
-questions = [
-    dict(
-        id=uid(),
-        type="single",
-        stem=f"第 {j} 题 1 + 2 = ?",
-        options={"A": "3", "B": "4"},
-        answer=["A"],
-        analysis="算术练习",
+# Reuse a real v1/v2 source only, parsed by the same code as the PWA.
+import json
+import subprocess
+
+if not os.getenv("BANK_FILE"):
+    sys.exit("Set BANK_FILE to a local v1/v2 export")
+parse = """
+import {readFile} from "./frontend/import.js";
+import fs from "node:fs";
+const groups=await readFile(new File([fs.readFileSync(process.env.BANK_FILE)],"bank.json"),[]);
+const g=groups.find(g=>g.rows.filter(r=>r.q).length>=50);
+if(!g) throw Error("A chapter with 50 valid questions is required");
+const {course,chapter,tags}=g;
+console.log(JSON.stringify({course,chapter,tags,questions:g.rows.filter(r=>r.q).slice(0,50).map(r=>r.q)}));
+"""
+body = json.loads(
+    subprocess.check_output(
+        ["node", "--input-type=module", "-e", parse],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "BANK_FILE": str(Path(os.environ["BANK_FILE"]).resolve())},
     )
-    for j in range(50)
-]
-body = dict(course="示例课程", chapter="第一章", tags=[], questions=questions)
+)
+questions = body["questions"]
+clients = [client(n) for n in range(6)]
 code = send(clients[0], "share", user="bench0", op="publish", bank=bank, data=body)[
     "code"
 ]
@@ -80,7 +92,7 @@ def scenario(j):
         events = (
             [ev("bank", data=body)]
             + [ev("answer", qid=q["id"], value=True) for q in questions]
-            + [ev("exam", data=body, picks=[["A"] for _ in questions])]
+            + [ev("exam", data=body, picks=[q["answer"] for q in questions])]
         )
         response = timed("sync", user=user, events=events)
         assert len(response["events"]) == 52

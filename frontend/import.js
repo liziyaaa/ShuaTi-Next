@@ -87,8 +87,13 @@ function legacy(data) {
   function convert(q, i) {
     const row = Array(10).fill("");
     row[0] = q.stem;
-    row[1] = Array.isArray(q.answer) ? q.answer.join("") : q.answer;
+    row[1] = Array.isArray(q.answer)
+      ? q.answer.join(q.type === "fill" ? "|" : "")
+      : q.answer;
     row[2] = q.analysis;
+    if (q.type === "judge" && /^[AB]$/i.test(row[1])) {
+      row[1] = row[1].toUpperCase() === "A" ? "正确" : "错误";
+    }
     if (q.type !== "judge")
       for (const [j, opt] of (q.options || []).entries()) {
         let k = labels.indexOf(opt.label || labels[j]);
@@ -100,13 +105,15 @@ function legacy(data) {
     throw Error("新版完整备份请从「我的 → 恢复备份」导入");
   let groups = [];
   if (
-    data.version === 2 &&
+    [1, 2].includes(data.version) &&
     Array.isArray(data.banks) &&
     Array.isArray(data.questions)
   ) {
     groups = data.banks.map((b) => [
       b,
-      data.questions.filter((q) => q.bankId === b.id),
+      data.questions
+        .filter((q) => q.bankId === b.id)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
     ]);
   } else if (data.wrongQuestions || data.favoriteQuestions) {
     let m = new Map();
@@ -120,6 +127,7 @@ function legacy(data) {
     groups = [[data.bank || {}, [...m.values()]]];
   } else throw Error("无法识别此 JSON，请选择旧版题库备份");
   return groups.map(([b, qs]) => ({
+    legacy: true,
     title: clean(b.name || b.course || "复习题库"),
     course: clean(b.course || b.name),
     chapter: clean(b.chapter),

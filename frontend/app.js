@@ -14,7 +14,7 @@ import {
   validateBackup,
 } from "./data.js";
 import { icon as i } from "./icons.js";
-import { samples } from "./samples.js";
+import { accountName } from "./account.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   dlg = $("dialog");
@@ -152,21 +152,32 @@ function go(next) {
   if (page === "discover") listCatalog();
 }
 function header() {
-  $("nav").innerHTML = nav
-    .map(([a, t, n]) =>
-      btn(
-        a,
-        t,
-        page === a || (a === "train" && ["run", "result"].includes(page))
-          ? "active"
-          : "",
-        n,
-      ),
-    )
-    .join("");
-  $("#identity").innerHTML =
-    `<small>${onlineReady ? '<b class="dot"></b>可离线使用' : "本机练习"}</small>` +
-    btn(user ? "me" : "login", user || "未登录", "account", "user-round");
+  document.body.dataset.page = page;
+  const bar = $("nav");
+  if (!bar.childElementCount) {
+    bar.innerHTML =
+      '<span class="tab-link-highlight" aria-hidden="true"></span>' +
+      nav.map(([a, t, n]) => btn(a, t, "", n)).join("");
+    const handle = bar.firstElementChild;
+    bar.onpointerdown = () =>
+      handle.classList.add("tab-link-highlight-pressed");
+    bar.onpointerup =
+      bar.onpointercancel =
+      bar.onpointerleave =
+        () => handle.classList.remove("tab-link-highlight-pressed");
+  }
+  const tab = ["run", "result"].includes(page) ? "train" : page;
+  bar.querySelectorAll("button").forEach((b, k) => {
+    const selected = b.dataset.go === tab;
+    b.classList.toggle("active", selected);
+    if (selected) {
+      b.setAttribute("aria-current", "page");
+      bar.style.setProperty("--index", k);
+    } else b.removeAttribute("aria-current");
+  });
+  $("#identity").innerHTML = user
+    ? ico("me", "user-round", "我的账号")
+    : btn("login", "登录", "account", "user-round");
 }
 function render() {
   header();
@@ -177,53 +188,109 @@ function render() {
 }
 const progress = (percent) =>
   `<div class="track"><span style="width:${percent}%"></span></div>`;
-function hero() {
-  const r = state.run,
-    b = active()[0];
-  const title = r ? r.data.course : b ? b.course : "从一道题开始";
-  const label = r
-    ? r.exam
-      ? "继续考试"
-      : "继续练习"
-    : b
-      ? "最近添加"
-      : "快速体验";
-  const info = r
-    ? `${r.mode} · 第 ${r.index + 1} / ${r.data.questions.length} 题`
-    : b
-      ? `${b.chapter || "全部章节"} · 已练 ${stats(b).done} / ${b.questions.length} 题`
-      : "电路基础 · 8 道示例题";
-  return `<section class="hero"><div><small>${i(r ? "history" : "zap", 16)} ${label}</small><h2>${e(title)}</h2><p>${e(info)}</p>${btn(r ? "resume" : b ? "choose" : "sample", r ? "继续作答" : b ? "开始练习" : "试做一组", "white", "play", b?.id || "0")}</div></section>`;
+function resumeCard() {
+  const r = state.run;
+  if (!r) return "";
+  return `<button class="resume" data-go="resume" aria-label="继续作答">
+   <span><small>${r.exam ? "继续考试" : "继续练习"}</small>
+   <strong>${e([r.data.course, r.data.chapter].filter(Boolean).join(" · "))}</strong>
+   <span class="row">${progress((100 * (r.index + 1)) / r.data.questions.length)}${r.index + 1} / ${r.data.questions.length}</span></span>
+   <span class="play">${i("play", 23)}</span></button>`;
 }
-function bankCard(b, k) {
+const templateLink =
+  '<a class="template" href="/template.xlsx" download="我爱刷题-导入模板.xlsx">' +
+  i("file-spreadsheet", 18) +
+  "下载 Excel 模板</a>";
+function welcome(title = "我的题库") {
+  return `<section class="welcome">
+    <div class="folder-art" aria-hidden="true"><div class="folder-back"></div><div class="paper under"></div><div class="paper">${i("check", 24)}<span></span></div><div class="folder-front">${i("book-open", 53)}</div><div class="pencil"></div></div>
+    <h1>${title}</h1>
+    <div class="welcome-actions">${btn("pick", "导入题库", "primary", "plus")}${btn("code", "输入题库码", "soft", "layout-grid")}</div>
+    ${templateLink}
+  </section>`;
+}
+function bankCard(b) {
   const st = stats(b);
-  return `<article><div class="row"><span class="tile c${k % 3}">${i(["book-text", "layers-3", "graduation-cap"][k % 3], 25)}</span>${ico("menu", "ellipsis", "管理题库", b.id)}</div><h3>${e(b.course)}</h3><div class="meta">${e([b.chapter, ...b.tags].filter(Boolean).join(" · ") || "全部章节")} · ${st.total} 题</div><div class="row"><small>已练 ${st.done} / ${st.total}</small><small>${st.pct}%</small></div>${progress(st.pct)}<div class="row"><small>${state.sync.includes(b.id) ? "已开启同步" : "仅本机"}${b.version ? " · v" + e(b.version) : ""}</small>${btn(b.archive ? "archive" : "choose", b.archive ? "取消归档" : "开始练习", "text", "", b.id)}</div></article>`;
+  return `<article class="bank"><button data-go="${b.archive ? "archive" : "choose"}" data-id="${b.id}">
+     <span class="book-icon">${i("book-text", 22)}</span>
+     <span class="bank-title"><strong>${e(b.chapter || b.course)}</strong>
+     <small>${st.done ? "已练 " + st.done + " / " : ""}${st.total} 题${b.version ? " · v" + e(b.version) : ""}</small></span>
+     ${st.done ? `<span class="ring" style="--pct:${st.pct}%">${st.pct}%</span>` : ""}
+     ${b.archive ? "取消归档" : i("chevron-right", 18)}</button>
+     ${ico("menu", "ellipsis", "管理题库", b.id)}</article>`;
 }
-function sampleCards() {
-  return `<div class="row section"><h2>示例题库</h2><small>点击试练</small></div><div class="grid">${samples.map((b, k) => `<button class="sample" data-go="sample" data-id="${k}"><span class="tile c${k}">${i(b.icon, 25)}</span><span><strong>${b.course}</strong><small>${b.chapter} · ${b.questions.length} 题</small></span>${i("chevron-right", 18)}</button>`).join("")}</div>`;
+function orderOf(b) {
+  const name = b.chapter || "";
+  if (/^(导论|序言|绪论|前言)/.test(name)) return 0;
+  const n = name.match(
+    /^第?([一二三四五六七八九十零〇百\d]+)(?:[章节单讲篇]|$)/,
+  )?.[1];
+  if (!n) return Infinity;
+  if (/^\d+$/.test(n)) return Number(n);
+  let value = 0,
+    digit = 0;
+  for (const ch of n) {
+    if (ch === "十" || ch === "百") {
+      value += (digit || 1) * (ch === "十" ? 10 : 100);
+      digit = 0;
+    } else digit = Math.max(0, "零一二三四五六七八九".indexOf(ch));
+  }
+  return value + digit;
+}
+function courseList(list, term = "") {
+  const courses = new Map();
+  for (const b of list) {
+    if (
+      ![b.course, b.chapter, ...b.tags].join(" ").toLowerCase().includes(term)
+    )
+      continue;
+    if (!courses.has(b.course)) courses.set(b.course, []);
+    courses.get(b.course).push(b);
+  }
+  if (!courses.size) return empty(term ? "没有匹配的题库" : "暂无题库");
+  return [...courses]
+    .map(([title, items], k) => {
+      const counts = items.map(stats);
+      const done = counts.reduce((a, x) => a + x.done, 0);
+      const total = counts.reduce((a, x) => a + x.total, 0);
+      return `<details class="course c${k % 4}" ${term || courses.size === 1 ? "open" : ""}>
+      <summary>
+        <span class="book">${i(["book-open", "layers-3", "graduation-cap", "book-marked"][k % 4], 24)}</span>
+        <span class="bank-title"><strong>${e(title)}</strong>
+        <small>${items.length} 个章节 · ${total} 题</small></span>
+        ${done ? `<span class="ring" style="--pct:${Math.round((100 * done) / total)}%">${Math.round((100 * done) / total)}%</span>` : ""}
+        ${i("chevron-down", 19)}
+      </summary>
+      <div>${items
+        .sort((a, b) => orderOf(a) - orderOf(b))
+        .map(bankCard)
+        .join("")}</div>
+    </details>`;
+    })
+    .join("");
+}
+function collection(list) {
+  return `<div class="search">${i("search", 18)}<input id="filter" type="search" placeholder="搜索课程、章节或标签" aria-label="搜索题库"></div>
+     <div id="cards">${courseList(list)}</div>`;
 }
 function home() {
-  let list = banks.filter((b) => !!b.archive === archives);
+  if (!banks.length && !state.run) return welcome();
+  const list = banks.filter((b) => !!b.archive === archives);
   return (
-    heading("我的题库", btn("pick", "导入题库", "primary", "plus")) +
-    hero() +
-    `<div class="row section"><h2>快捷操作</h2></div>
- <div class="quick">${[
-   ["pick", "文件导入", "file-spreadsheet", "Excel / JSON"],
-   ["code", "题库码", "layout-grid", "获取同学分享"],
-   ["train", "模拟考试", "timer", "组卷与交卷"],
-   ["review", "错题重练", "rotate-ccw", "巩固薄弱题目"],
- ]
-   .map(
-     ([a, t, n, d], k) =>
-       `<button data-go="${a}" class="${k === 2 ? "examlink" : ""}"><span class="tile c${[1, 0, 2, 3][k]}">${i(n, 23)}</span><span>${t}<small>${d}</small></span></button>`,
-   )
-   .join("")}</div>` +
-    (banks.length
-      ? `<div class="row section"><h2>${archives ? "已归档" : "全部题库"} <small>${list.length}</small></h2>${btn("archives", archives ? "返回题库" : "归档", "text", "folder-archive")}</div>
- <input id="filter" type="search" placeholder="搜索课程、章节或标签" aria-label="搜索题库"><div class="grid" id="cards">${list.map(bankCard).join("")}</div>${list.length ? "" : empty("这里还没有题库")}</div>`
-      : sampleCards()) +
-    `<div class="footer">${i("shield-check", 16)} 文件在本机解析，开启同步或分享后才会上传</div><div class="template"><a href="/template.xlsx" download="我爱刷题-导入模板.xlsx">下载 Excel 模板与示例</a></div>`
+    heading(
+      archives ? "已归档" : "我的题库",
+      `<div class="actions">${archives ? btn("archives", "返回", "soft", "chevron-left") : ico("more", "ellipsis", "题库操作") + btn("pick", "导入", "primary", "plus")}</div>`,
+    ) +
+    (archives ? "" : resumeCard()) +
+    collection(list)
+  );
+}
+function more() {
+  modal(
+    "题库操作",
+    btn("code", "输入题库码", "line", "layout-grid") +
+      btn("archives", "已归档", "line", "folder-archive") +
+      templateLink,
   );
 }
 function choose(b, mode = "顺序", exam = false) {
@@ -277,15 +344,14 @@ async function start(
   go("run");
 }
 function train() {
+  if (!active().length && !state.run && !history.length) return welcome("刷题");
   return (
-    heading("刷题", btn("exams", "考试记录", "soft", "history")) +
-    (state.run ? hero() : "") +
-    `<div class="section"><h2>选择练习题库</h2></div>` +
+    heading("刷题", ico("exams", "history", "考试记录")) +
+    resumeCard() +
+    `<div class="tools">${btn("train", "模拟考试", "soft examlink", "timer")}${btn("review", "错题重练", "soft", "rotate-ccw")}</div>` +
     (active().length
-      ? `<div class="grid">${active().map(bankCard).join("")}</div>`
-      : empty("导入文件或试做下方示例，即可开始练习。") +
-        btn("pick", "导入题库", "primary", "plus") +
-        sampleCards())
+      ? collection(active())
+      : btn("pick", "导入题库", "primary", "plus"))
   );
 }
 function review() {
@@ -303,7 +369,7 @@ function review() {
     }))
     .filter((b) => b.questions.length);
   return (
-    heading("错题与收藏") +
+    heading("复习") +
     `<div class="seg">${[
       ["wrong", "错题"],
       ["star", "收藏"],
@@ -339,9 +405,9 @@ function practice() {
     pick = r.picks[n],
     len = r.data.questions.length;
   let star = get(r.bank)?.progress[q.id]?.star;
-  return `<div class="reader"><div class="row">${btn("home", "暂存退出", "text", "chevron-left")}<b>${r.exam ? "模拟考试" : e(r.mode) + "练习"}</b>${btn("picker", n + 1 + " / " + len, "soft", "layout-grid")}</div>${progress((100 * (n + 1)) / len)}
+  return `<div class="reader"><div class="row">${ico("home", "chevron-left", "暂存退出")}<b>${r.exam ? "模拟考试" : e(r.mode) + "练习"}</b>${btn("picker", n + 1 + " / " + len, "soft", "layout-grid")}</div>${progress((100 * (n + 1)) / len)}
  <section class="card question"><div class="row"><small class="tag">${types[q.type]}题</small>${btn("star", star ? "已收藏" : "收藏", star ? "gold" : "text", "star")}</div>
- <h2>${e(q.stem)}</h2>
+ <h2>${e(q.stem.replace(/^【(?:单选|多选|判断)题】/, ""))}</h2>
  ${
    ["self", "fill"].includes(q.type)
      ? q.answer
@@ -357,7 +423,7 @@ function practice() {
          )
          .join("")
  }
- ${sent ? explain(q, pick) : hint(r.exam ? "交卷后统一显示答案" : q.type === "multiple" ? "可选择多项，完成后请提交" : "")}</section>
+ ${sent ? explain(q, pick) : ""}</section>
  <div class="controls">${n ? btn("prev", "上一题", "soft", "chevron-left") : btn("picker", "答题卡", "soft", "layout-grid")}${!sent && !r.exam ? btn("submit", "提交答案", "primary") : n + 1 === len ? btn("finish", r.exam ? "交卷" : "完成练习", "primary") : btn("next", "下一题", "primary", "chevron-right")}</div></div>`;
 }
 let draft;
@@ -458,7 +524,7 @@ function result() {
   const r = lastRun,
     [right, total, pct] = score(r),
     q = r.data.questions[reviewAt];
-  return `<div class="reader">${heading(r.exam ? "考试结果" : "练习结果", btn("home", "返回题库"))}<section class="card"><h2>${e(r.data.course)}</h2><h1>${total ? pct + "%" : "—"}</h1>${hint("答对 " + right + " / " + total + " 道计分题 · 自评题不计分")}${progress(pct)}</section>
+  return `<div class="reader">${heading(r.exam ? "考试结果" : "练习结果", btn("home", "返回题库"))}<section class="card"><h2>${e(r.data.course)}</h2><h1>${total ? pct + "%" : "—"}</h1>${hint("答对 " + right + " / " + total + " 道计分题")}${progress(pct)}</section>
  <div class="row">${ico("backq", "chevron-left", "上一题")}<b>回顾第 ${reviewAt + 1} / ${r.data.questions.length} 题</b>${ico("forthq", "chevron-right", "下一题")}</div><section class="card"><h3>${e(q.stem)}</h3>${Object.entries(
    q.options,
  )
@@ -486,38 +552,54 @@ async function preview(file) {
   if (!groups.length) throw Error("没有工作表或题库");
   const count = (what) =>
     groups.flatMap((g) => g.rows).filter((r) => r[what]).length;
+  const valid = count("q"),
+    duplicates = count("duplicate"),
+    invalid = count("error");
+  const summary = [
+    `识别 ${valid} 题`,
+    invalid ? `异常 ${invalid} 行` : "",
+    duplicates ? `重复 ${duplicates} 题` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const preserve = groups[0].legacy && !banks.length;
   modal(
     "导入预览",
-    hint(
-      `识别 ${count("q")} 题 · 待修正 ${count("error")} 行 · 说明与示例 ${count("skip")} 行 · 疑似重复 ${count("duplicate")} 题`,
-    ) +
+    hint(summary) +
+      (duplicates
+        ? `<label class="inline"><input type="checkbox" name="dup" ${preserve ? "checked" : ""}>保留重复题</label>`
+        : "") +
+      (user
+        ? '<label class="inline"><input type="checkbox" name="upload">同步到当前账号</label>'
+        : "") +
+      (groups.length > 1
+        ? '<label class="inline"><input type="checkbox" id="select-all" checked>全选</label>'
+        : "") +
       groups
         .map((g, k) => {
           const qs = g.rows.filter((r) => r.q);
-          return `<section class="sheet"><label class="inline"><input type="checkbox" name="g${k}" ${qs.length ? (g.title === "填写示例" && groups.some((other) => other !== g && other.rows.some((r) => r.q)) ? "" : "checked") : "disabled"}>${e(g.title)} · ${qs.length} 题</label>
-   ${hint(
-     Object.entries(types)
-       .map(([v, t]) => [t, qs.filter((r) => r.q.type === v).length])
-       .filter(([, n]) => n)
-       .map(([t, n]) => t + " " + n)
-       .join(" · "),
-   )}
-   ${g.rows
-     .filter((r) => r.error)
-     .map(
-       (r) =>
-         `<p class="warn">第 ${r.line} 行 · ${e(r.error)} · ${e(r.cells[0])}</p>`,
-     )
-     .join("")}
-   <details><summary>查看原文与识别结果</summary>${g.rows.map((r) => `<p>第 ${r.line} 行 · ${r.q ? types[r.q.type] : r.skip ? "模板示例或说明" : "待修正"}${r.duplicate ? " · 重复" : ""}<br>${e(r.cells[0])}　${e(r.cells[1])}${r.q ? " → " + e(r.q.answer.join("、")) : ""}</p>`).join("")}</details>
-   ${qs.length ? metadata({ ...g, chapter: g.chapter || (groups.length > 1 ? g.title : "") }, k) : ""}</section>`;
+          if (!qs.length && !g.rows.some((r) => r.error)) return "";
+          return `<section class="sheet">
+      <label class="inline"><input type="checkbox" data-group name="g${k}" ${qs.length ? "checked" : "disabled"}>${e(g.title)}<span>${qs.length} 题</span></label>
+      ${g.rows
+        .filter((r) => r.error)
+        .map(
+          (r) =>
+            `<p class="warn">第 ${r.line} 行 · ${e(r.error)} · ${e(r.cells[0])}</p>`,
+        )
+        .join("")}
+      ${
+        qs.length
+          ? `<details ${groups.length === 1 ? "open" : ""}><summary>设置</summary>
+      ${metadata({ ...g, chapter: g.chapter || (!g.legacy && groups.length > 1 ? g.title : "") }, k)}
+      <details data-preview="${k}"><summary>查看题目</summary></details></details>`
+          : ""
+      }</section>`;
         })
         .join("") +
-      (count("duplicate")
-        ? '<label class="inline"><input type="checkbox" name="dup">保留重复题</label>'
-        : "") +
-      hint("待修正行暂不导入，请修改原文件后重新选择。问答题用于自评。") +
-      (count("q") ? submit("确认导入") : "请替换模板示例或补全答案"),
+      (valid
+        ? '<div class="confirm">' + submit("确认导入") + "</div>"
+        : hint("没有可导入的题目")),
     async (d) => {
       const seen = new Set(banks.flatMap((b) => b.questions.map(key)));
       const changes = [];
@@ -535,13 +617,45 @@ async function preview(file) {
         changes.push(revision({ ...meta(d, k), questions }));
       }
       if (!changes.length) throw Error("未选中有效新题，可勾选保留重复题");
-      await append(changes);
+      await save((s) => {
+        s.local = s.local.concat(changes);
+        if (user && d.upload)
+          s.sync = s.sync.concat(changes.map((x) => x.bank));
+      });
       go("home");
-      toast(
-        `已导入 ${total} 题，跳过 ${groups.flatMap((g) => g.rows).length - total} 行`,
-      );
+      toast(`已导入 ${changes.length} 份题库，共 ${total} 题`);
     },
   );
+  for (const detail of dlg.querySelectorAll("[data-preview]")) {
+    detail.ontoggle = () => {
+      if (!detail.open || detail.childElementCount > 1) return;
+      detail.insertAdjacentHTML(
+        "beforeend",
+        groups[+detail.dataset.preview].rows
+          .filter((r) => r.q)
+          .map(
+            ({ q, duplicate }, j) =>
+              `<p>${j + 1}. ${e(q.stem)} · ${types[q.type]} ${e(q.answer.join("、"))}${duplicate ? " · 重复" : ""}</p>`,
+          )
+          .join(""),
+      );
+    };
+  }
+  const all = dlg.querySelector("#select-all");
+  const checks = [...dlg.querySelectorAll("[data-group]:not(:disabled)")];
+  bindSelection(all, checks);
+}
+function bindSelection(all, checks) {
+  if (all) {
+    all.onchange = () => {
+      for (const box of checks) box.checked = all.checked;
+    };
+    for (const box of checks)
+      box.onchange = () => {
+        all.checked = checks.every((el) => el.checked);
+        all.indeterminate = !all.checked && checks.some((el) => el.checked);
+      };
+  }
 }
 function menu(b) {
   current = b.id;
@@ -623,10 +737,9 @@ function editq(b, j) {
 }
 function discover() {
   return (
-    heading("发现", btn("code", "输入题库码", "primary", "layout-grid")) +
+    heading("发现", btn("code", "题库码", "primary", "layout-grid")) +
     `<input type="search" id="catalog" aria-label="搜索公开课程" placeholder="搜索已公开的课程" value="${e(search)}">
- <div id="shared">${catalogList()}</div>` +
-    sampleCards()
+ <div id="shared" class="card menu">${catalogList()}</div>`
   );
 }
 function catalogList() {
@@ -642,7 +755,7 @@ function catalogList() {
           ),
         )
         .join("")
-    : hint("暂无匹配的公开题库，同学分享的私有链接请通过题库码打开。");
+    : empty("暂无公开题库");
 }
 let catalogTimer;
 async function listCatalog() {
@@ -748,8 +861,8 @@ function me() {
   return (
     heading("我的") +
     `<section class="card"><div class="row"><h2>${e(user || "本机访客")}</h2>${user ? btn("logout", "退出", "soft", "log-out") : btn("login", "登录 / 注册", "primary")}</div>
- ${hint(user ? (pending() ? pending() + " 项待同步 · " + (status.startsWith("同步失败") ? status : "请保持联网") : status) || "已启用 " + state.sync.length + " 个题库 · " + pending() + " 项待同步" : "数据只在此设备保存，请定期备份。")}
- <div class="stats">${tiles.map(([k, v]) => `<div><b>${v}</b><small>${k}</small></div>`).join("")}</div></section>
+ ${user && (pending() || status.startsWith("同步失败") || status.startsWith("请重新")) ? hint(pending() && !status.startsWith("同步失败") ? pending() + " 项待同步" : status) : ""}
+  <div class="stats">${tiles.map(([k, v]) => `<div><b>${v}</b><small>${k}</small></div>`).join("")}</div></section>
  <section class="card menu">${[
    ...(user
      ? [
@@ -767,48 +880,83 @@ function me() {
    .map(([a, t, n]) => btn(a, t, "line", n))
    .join(
      "",
-   )}</section><p class="footer">我爱刷题 Pro · 校内试用版 0.2 · ${onlineReady ? "可离线使用" : "正在检查离线状态"}</p>`
+   )}${profile.admin && profile.user === user ? '<a class="line" href="/admin/overview/">' + i("chart-no-axes-column") + "平台管理</a>" : ""}</section>`
   );
 }
 function auth(signup = false, password = false) {
+  const label = password ? "修改密码" : signup ? "注册" : "登录";
+  const name = $("dialog[open] input[name=name]")?.value || "";
+  const passField = (title, key, current = false) =>
+    field(
+      title,
+      key,
+      "",
+      `type="password" required maxlength="128" autocomplete="${current ? "current" : "new"}-password" ${current ? "" : 'minlength="8" placeholder="至少 8 位，不能全是数字"'}`,
+    );
   modal(
-    password ? "修改密码" : signup ? "邀请注册" : "登录",
+    label,
     (password
-      ? field(
-          "旧密码",
-          "old",
-          "",
-          'type="password" required autocomplete="current-password"',
-        )
+      ? passField("原密码", "old", true)
       : field(
-          "用户名",
+          "邮箱或手机号",
           "name",
-          "",
-          'autocomplete="username" pattern="[a-zA-Z0-9_]{3,30}" placeholder="3–30 位字母、数字或下划线" required',
+          name,
+          'autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="150" required',
         )) +
-      field(
+      passField(
         password ? "新密码" : "密码",
         "password",
-        "",
-        `type="password" required maxlength="128" autocomplete="${signup || password ? "new" : "current"}-password"`,
+        !signup && !password,
       ) +
-      (signup
-        ? field("邀请码", "invite", "", "required") +
-          hint("校内测试请使用测试账号，勿使用其他网站密码。")
+      (signup || password
+        ? field(
+            "确认密码",
+            "again",
+            "",
+            'type="password" autocomplete="new-password" required maxlength="128"',
+          )
         : "") +
-      submit(password ? "修改密码" : signup ? "创建账号" : "登录") +
+      '<div id="sign-error" class="warn" role="alert"></div>' +
+      submit(signup ? "创建账号" : label) +
       (password
         ? ""
         : btn(
             signup ? "login" : "register",
-            signup ? "已有账号，登录" : "使用邀请码注册",
+            signup ? "已有账号，登录" : "注册新账号",
             "text full",
           )),
-    (d) => sign(password ? "password" : signup ? "register" : "login", d),
+    async (d, form) => {
+      const error = form.querySelector("#sign-error");
+      error.textContent = "";
+      if (!password) {
+        d.name = accountName(d.name, !signup);
+        if (!d.name) {
+          error.textContent = "请输入有效的邮箱或中国大陆手机号";
+          form.elements.name.focus();
+          return;
+        }
+      }
+      if ((signup || password) && d.password !== d.again) {
+        error.textContent = "两次密码不一致";
+        form.elements.again.focus();
+        return;
+      }
+      delete d.again;
+      const action = form.querySelector("[type=submit]");
+      action.disabled = true;
+      try {
+        await sign(password ? "password" : signup ? "register" : "login", d);
+      } catch (ex) {
+        error.textContent =
+          ex.message === "Failed to fetch" ? "网络不可用，请重试" : ex.message;
+      } finally {
+        action.disabled = false;
+      }
+    },
   );
 }
 async function sign(op, d = {}) {
-  if (!profile.csrf) await identify();
+  await identify();
   const result = await call("auth", { op, ...d });
   await writing;
   user = result.user;
@@ -823,7 +971,8 @@ async function sign(op, d = {}) {
   go("me");
   if (user) {
     await sync();
-    if (op !== "password") await options();
+    if (op !== "password") await options(true);
+    else toast("密码已修改");
   }
 }
 async function identify() {
@@ -870,14 +1019,29 @@ async function sync() {
       page !== "run" &&
       !dlg.open &&
       !document.querySelector("input:focus")
-    )
+    ) {
+      const expanded = Array.from(
+        document.querySelectorAll(".course[open] summary strong"),
+        (el) => el.textContent,
+      );
+      const filter = $("#filter")?.value;
       render();
+      if (filter && $("#filter")) {
+        $("#filter").value = filter;
+        $("#filter").dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      for (const el of document.querySelectorAll(".course")) {
+        if (expanded.includes(el.querySelector("strong")?.textContent))
+          el.open = true;
+      }
+    }
   }
 }
-async function options() {
+async function options(auto = false) {
   const guest = await read(""),
     g = materialize(guest.local).banks.filter((b) => !get(b.id));
   const local = banks.filter((b) => !state.sync.includes(b.id));
+  if (auto && !g.length && !local.length) return;
   const choices = (bs, title) =>
     bs.length
       ? `<h3>${title}</h3>` +
@@ -890,10 +1054,10 @@ async function options() {
       : "";
   modal(
     "同步与本机题库",
-    hint(
-      status ||
-        "按题库开启同步。勾选的题目和学习记录将保存到当前账号，访客原件保留在本机。",
-    ) +
+    (status.startsWith("同步失败") ? hint(status) : "") +
+      (g.length + local.length > 1
+        ? '<label class="inline"><input type="checkbox" id="sync-all">全选</label>'
+        : "") +
       choices(g, "从访客复制并同步") +
       choices(local, "开启同步") +
       hint(
@@ -917,6 +1081,9 @@ async function options() {
       toast(status || "正在同步");
     },
   );
+  bindSelection(dlg.querySelector("#sync-all"), [
+    ...dlg.querySelectorAll("input[type=checkbox][name]"),
+  ]);
 }
 function backup() {
   const blob = new Blob(
@@ -990,9 +1157,7 @@ function install() {
     ) +
       hint("安卓　用 Chrome 打开菜单，选择「安装应用」或「添加到主屏幕」。") +
       hint("Windows　用 Edge 打开，点击地址栏的安装图标。") +
-      hint(
-        "看到「可离线使用」后，已保存的题库可以断网练习。清除网站数据或更换地址前，请先导出备份。",
-      ),
+      hint(onlineReady ? "可离线使用" : "离线资源尚未就绪"),
   );
 }
 let busy = false;
@@ -1006,7 +1171,7 @@ async function click(ev) {
   if (a === "train" && target.classList.contains("examlink")) {
     if (!active().length) {
       go("train");
-      return toast("先导入或试练一份题库，再选择模拟考试");
+      return toast("请先导入题库");
     }
     return modal(
       "选择考试题库",
@@ -1049,22 +1214,11 @@ async function click(ev) {
     theme,
     install,
     archives: () => {
+      close();
       archives = !archives;
       render();
     },
-    sample: async () => {
-      const data = samples[number];
-      let sample = banks.find(
-        (x) => x.course === data.course && x.tags.includes("示例"),
-      );
-      if (!sample) {
-        const ev = revision(data);
-        await append([ev]);
-        sample = get(ev.bank);
-      }
-      if (state.run) return choose(sample);
-      await start(sample);
-    },
+    more,
     choose: () => choose(b),
     exam: () => choose(b, "顺序", true),
     retry: () => choose(b, group === "star" ? "收藏" : "错题"),
@@ -1136,7 +1290,7 @@ async function click(ev) {
             },
           ),
     setTheme: () => {
-      document.documentElement.dataset.theme = id;
+      applyTheme(id);
       localStorage.setItem("theme", id);
       close();
     },
@@ -1173,18 +1327,10 @@ document.addEventListener("input", (ev) => {
   }
   if (el.id === "filter") {
     const q = el.value.trim().toLowerCase();
-    $("#cards").innerHTML =
-      banks
-        .filter(
-          (b) =>
-            !!b.archive === archives &&
-            [b.course, b.chapter, ...b.tags]
-              .join(" ")
-              .toLowerCase()
-              .includes(q),
-        )
-        .map(bankCard)
-        .join("") || empty("未找到匹配题库");
+    $("#cards").innerHTML = courseList(
+      banks.filter((b) => !!b.archive === archives),
+      q,
+    );
   }
   if (el.id === "catalog") {
     search = el.value;
@@ -1229,9 +1375,21 @@ function handleLink() {
   }
 }
 window.addEventListener("hashchange", handleLink);
+function applyTheme(id) {
+  const root = document.documentElement;
+  root.dataset.theme = id;
+  root.classList.toggle(
+    "dark",
+    ["tokyonight", "nord", "high-contrast"].includes(id),
+  );
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(
+    root,
+  )
+    .getPropertyValue("--bg")
+    .trim();
+}
 async function boot() {
-  document.documentElement.dataset.theme =
-    localStorage.getItem("theme") || "default";
+  applyTheme(localStorage.getItem("theme") || "default");
   await openDB();
   state = await read(user);
   rebuild();

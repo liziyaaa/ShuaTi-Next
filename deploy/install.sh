@@ -62,7 +62,4 @@ CRON
 chmod 644 /etc/cron.d/shuati
 systemctl enable --now cron
 /usr/local/sbin/shuati-backup
-if ! test -e /root/shuati-invite; then
-  (umask 077; /usr/local/sbin/shuati-manage shell -c 'from study.models import Invite;print(Invite.objects.create(publisher=True).code)' | tail -1 >/root/shuati-invite)
-fi
 echo "READY $rev"

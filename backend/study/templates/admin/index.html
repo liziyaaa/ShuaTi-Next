@@ -1,0 +1,7 @@
+{% extends "admin/index.html" %}
+{% block content %}
+{% if perms.auth.view_user and perms.study.view_event %}
+<div class="module"><h2><a class="section" href="{% url 'overview' %}">用户数据与答题统计 →</a></h2></div>
+{% endif %}
+{{ block.super }}
+{% endblock %}

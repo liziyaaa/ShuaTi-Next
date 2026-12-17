@@ -1,21 +1,24 @@
+import json
+
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
-from django.contrib.auth.models import User, Permission
+from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as PasswordError
-from django.db import transaction, IntegrityError, connection
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
-from rest_framework.authentication import SessionAuthentication
 from django.views.decorators.cache import never_cache
 from rest_framework import serializers as s
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
-import json
-from .models import Event, Share, Invite, Edition
+
+from .accounts import account_name, can_report
+from .models import Edition, Event, Share
 
 
 def require(test, msg="请求格式有误"):
@@ -104,9 +107,15 @@ class SignThrottle(AnonRateThrottle):
     rate = "15/min"
 
     def get_cache_key(self, request, view):
+        if request.method == "GET":
+            return None
         return "signin:" + request.META.get(
             "HTTP_X_REAL_IP", request.META.get("REMOTE_ADDR", "local")
         )
+
+
+class SyncThrottle(UserRateThrottle):
+    rate = "90/min"
 
 
 class CodeThrottle(UserRateThrottle):
@@ -131,6 +140,7 @@ def identity(request):
             csrf=get_token(request),
             user=u.username if u.is_authenticated else "",
             publish=u.has_perm("study.publish_bank"),
+            admin=can_report(u),
         )
     )
 
@@ -170,39 +180,22 @@ def auth(request):
         request.user.save()
         update_session_auth_hash(request, request.user)
         return identity(request)
-    name = s.RegexField(r"^[a-z0-9_]{3,30}$").run_validation(
-        str(d.get("name", "")).lower()
-    )
+    require(op in ("login", "register"))
+    name = account_name(d.get("name"), legacy=op == "login")
+    require(name, "请输入有效的邮箱或中国大陆手机号")
     if op == "register":
-        u = User(username=name)
+        u = User(username=name, email=name if "@" in name else "")
         checkpw(u, pw)
+        u.set_password(pw)
         try:
             with transaction.atomic():
-                inv = (
-                    Invite.objects.select_for_update()
-                    .filter(code=str(d.get("invite", "")), remaining__gt=0)
-                    .first()
-                )
-                require(
-                    inv and (not inv.expires or inv.expires > timezone.now()),
-                    "邀请码无效或已过期",
-                )
-                u.set_password(pw)
-                u.save()
-                if inv.publisher:
-                    u.user_permissions.add(
-                        Permission.objects.get(
-                            content_type__app_label="study", codename="publish_bank"
-                        )
-                    )
-                inv.remaining -= 1
-                inv.save()
+                # username is unique in the DB, including concurrent signups.
+                u.save(force_insert=True)
         except IntegrityError:
-            require(False, "用户名已被使用")
+            require(False, "该账号已注册，请直接登录")
     else:
-        require(op == "login")
         u = authenticate(request, username=name, password=pw)
-        require(u, "用户名或密码错误")
+        require(u, "账号或密码错误")
     login(request, u)
     return identity(request)
 
@@ -216,6 +209,7 @@ def check_owner(r):
 
 @never_cache
 @api_view(["POST"])
+@throttle_classes([SyncThrottle])
 @transaction.atomic
 def sync(request):
     check_owner(request)
