@@ -1838,3 +1838,47 @@ dialog > .row {
     animation: sheet-in 0.18s ease-out;
   }
 }
+
+.share-row,
+.share-code,
+.share-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0 12px;
+}
+.share-row small {
+  flex: none;
+  color: var(--muted);
+}
+.share-row strong,
+dialog label.inline {
+  overflow-wrap: anywhere;
+}
+.share-code {
+  padding: 8px 12px 8px 18px;
+  background: var(--tint);
+  color: var(--primary);
+  border-radius: var(--control);
+  font-size: clamp(17px, 5vw, 23px);
+  letter-spacing: 0.045em;
+}
+.share-actions button {
+  flex: 1;
+  padding-inline: 6px;
+}
+.share-qr {
+  text-align: center;
+  margin: 10px auto 22px;
+}
+.share-qr svg {
+  width: min(100%, 290px);
+  height: auto;
+  border-radius: 18px;
+  shape-rendering: crispEdges;
+}
+.share-qr h3 {
+  margin: 8px 0;
+  letter-spacing: 0.07em;
+}

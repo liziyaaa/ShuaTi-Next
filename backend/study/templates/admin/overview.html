@@ -13,6 +13,7 @@
   <div class="row"><a class="brand" href="/"><img src="/duck-hello.webp" width="44" height="44" alt="" />捞我 <span>LAOWO</span></a>
     <a class="soft" href="{% url 'admin:index' %}">平台管理 ↗</a></div>
   <h1>用户概览</h1>
+  {% if perms.study.change_share %}<a class="soft" href="{% url 'admin:study_share_changelist' %}?review__exact=pending">题库审核</a>{% endif %}
   <div class="metrics">
     <a href="?"><span>注册用户</span><b>{{ totals.accounts }}</b></a>
     <a href="?scope=new"><span>今日新增</span><b>{{ totals.new }}</b></a>

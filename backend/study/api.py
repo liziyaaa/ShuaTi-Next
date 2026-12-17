@@ -1,4 +1,6 @@
 import json
+import uuid
+from datetime import timedelta
 
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.models import User
@@ -18,7 +20,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from .accounts import account_name, can_report
-from .models import Edition, Event, Share
+from .models import Edition, Event, Share, available_code
 
 
 def require(test, msg="请求格式有误"):
@@ -80,9 +82,12 @@ class Change(s.Serializer):
                 s.UUIDField().run_validation(d["base"]) if d.get("base") else None
             )
             if d.get("source"):
-                a["source"] = s.RegexField(r"^[A-Z0-9]{12}$").run_validation(
-                    d["source"]
-                )
+                a["source"] = s.RegexField(
+                    r"^(?:[A-Z0-9]{6}|[A-Z0-9]{12})$"
+                ).run_validation(d["source"])
+                if d.get("shareId") or d.get("memberId"):
+                    for key in ("shareId", "memberId"):
+                        a[key] = s.UUIDField().run_validation(d.get(key))
                 a["version"] = s.IntegerField(min_value=1).run_validation(
                     d.get("version")
                 )
@@ -139,7 +144,7 @@ def identity(request):
         dict(
             csrf=get_token(request),
             user=u.username if u.is_authenticated else "",
-            publish=u.has_perm("study.publish_bank"),
+            publish=can_list(u),
             admin=can_report(u),
         )
     )
@@ -249,8 +254,117 @@ def live():
     )
 
 
-def summary(obj):
-    return dict(course=obj.title, code=obj.code, version=obj.version)
+def can_list(user):
+    return user.has_perm("study.publish_bank") or (
+        user.is_staff and user.has_perm("study.change_share")
+    )
+
+
+def summary(obj, *, owner=False, code=None):
+    result = dict(
+        course=obj.title,
+        shareId=str(obj.share_id),
+        code=code or obj.short_code,
+        version=obj.version,
+        chapters=len(obj.members) or 1,
+    )
+    if owner:
+        result.update(
+            bank=str(obj.bank),
+            members=obj.members or [str(obj.bank)],
+            status=obj.status,
+            updated=obj.updated.isoformat(),
+            code=None if obj.private else obj.code,
+            shortCode=obj.short_code if obj.listed else None,
+        )
+    return result
+
+
+def publication(d):
+    rows = d.get("banks", [d])
+    require(isinstance(rows, list) and 1 <= len(rows) <= 200, "一次可分享 1 至 200 章")
+    members, banks = [], []
+    total = 0
+    for row in rows:
+        require(isinstance(row, dict))
+        key = str(s.UUIDField().run_validation(row.get("bank")))
+        require(key not in members, "不能重复分享同一章")
+        members.append(key)
+        data = parsed(Bank, row.get("data"))
+        total += len(data["questions"])
+        require(total <= 10000, "一次最多分享 10000 题")
+        banks.append(data)
+    require(
+        len(json.dumps(banks, ensure_ascii=False, separators=(",", ":")).encode())
+        <= 4800000,
+        "分享内容超过 4.8 MB，请分开分享",
+    )
+    return members, banks
+
+
+def check_version(obj, d):
+    require(
+        d.get("version") == obj.version
+        and d.get("updated", obj.updated.isoformat()) == obj.updated.isoformat(),
+        "分享已变化，请重新打开",
+    )
+
+
+def publish(user, d, owned, members, banks):
+    single = len(members) == 1
+    if d.get("shareId"):
+        obj = owned.filter(share_id=s.UUIDField().run_validation(d["shareId"])).first()
+        require(obj, "分享已失效或无权操作")
+    elif single:
+        obj = owned.filter(bank=members[0]).first()
+    else:
+        obj = next(
+            (item for item in owned if sorted(item.members) == sorted(members)), None
+        )
+    if obj:
+        check_version(obj, d)
+        require(
+            sorted(obj.members or [str(obj.bank)]) == sorted(members), "分享范围已变化"
+        )
+        obj.version += 1
+        if obj.listed and not can_list(user):
+            obj.set_access("pending")
+        elif obj.review == "rejected":
+            obj.set_access("code")
+    else:
+        require(d.get("version") is None, "原分享已失效")
+        obj = Share(
+            owner=user,
+            bank=members[0] if single else uuid.uuid4(),
+            code=available_code(12),
+        )
+    if not can_list(user):
+        # Limit cumulative uploads as well as the request rate.
+        require(
+            Edition.objects.filter(
+                share__owner=user, created__gte=timezone.now() - timedelta(days=1)
+            ).count()
+            < 30,
+            "每日最多发布 30 个版本",
+        )
+    obj.members = members
+    courses = list(dict.fromkeys(b["course"] for b in banks))
+    title = "、".join(courses)
+    obj.title = title if len(title) <= 200 else f"{courses[0]}等 {len(courses)} 门课程"
+    if single:
+        body = banks[0]
+        if body["chapter"]:
+            obj.title = (obj.title + " · " + body["chapter"])[:200]
+    else:
+        body = {
+            "banks": [
+                dict(b, memberId=str(uuid.uuid5(obj.share_id, key)))
+                for key, b in zip(members, banks)
+            ]
+        }
+    obj.save()
+    Edition.objects.create(share=obj, version=obj.version, content=body)
+    return Response(summary(obj, owner=True))
 
 
 @never_cache
@@ -259,57 +373,69 @@ def summary(obj):
 @throttle_classes([CodeThrottle])
 def share(request):
     SessionAuthentication().enforce_csrf(request)
+    visible = live().filter(private=False, owner__is_active=True)
     if request.method == "GET":
         q = request.query_params.get("search", "")[:100]
         return Response(
             [
                 summary(x)
-                for x in live()
-                .filter(listed=True, title__icontains=q)
-                .order_by("-updated")[:40]
+                for x in visible.filter(
+                    listed=True, short_code__isnull=False, title__icontains=q
+                ).order_by("-updated")[:40]
             ]
         )
-    require(isinstance(request.data, dict))
     d = request.data
+    require(isinstance(d, dict))
     op = d.get("op")
     if op == "fetch":
-        obj = live().filter(code=str(d.get("code", "")).upper()).first()
+        code = str(d.get("code", "")).strip().upper()
+        obj = visible.filter(Q(code=code) | Q(listed=True, short_code=code)).first()
         if not obj:
             return Response({"error": "题库码无效、已过期或已撤销"}, status=404)
         return Response(
-            {**summary(obj), "data": obj.editions.get(version=obj.version).content}
+            {
+                **summary(obj, code=code),
+                "data": obj.editions.get(version=obj.version).content,
+            }
         )
     if not request.user.is_authenticated:
         return Response(status=403)
     check_owner(request)
+    owned = live().filter(owner=request.user)
     if op == "mine":
-        return Response(
-            [
-                dict(**summary(o), bank=str(o.bank))
-                for o in live().filter(owner=request.user)
-            ]
-        )
-    if op == "revoke":
-        n = Share.objects.filter(
-            owner=request.user, code=str(d.get("code", ""))
-        ).update(active=False)
-        require(n, "无权操作")
-        return Response({"ok": True})
-    if not request.user.has_perm("study.publish_bank"):
-        return Response({"error": "需要发布者权限"}, status=403)
-    require(op == "publish")
-    bank = s.UUIDField().run_validation(d.get("bank"))
-    body = parsed(Bank, d.get("data"))
-    with transaction.atomic():
-        User.objects.select_for_update().get(pk=request.user.pk)
-        obj = live().filter(owner=request.user, bank=bank).first()
-        if obj:
-            require(d.get("version") == obj.version, "版本变化，请重新打开分享页面")
-            obj.version += 1
-            obj.listed = False
-        else:
-            obj = Share(owner=request.user, bank=bank)
-        obj.title = body["course"]
-        obj.save()
-        Edition.objects.create(share=obj, version=obj.version, content=body)
-    return Response(summary(obj))
+        return Response([summary(o, owner=True) for o in owned.order_by("-updated")])
+    require(op in ("publish", "revoke", "rotate", "access"))
+    if op == "publish":
+        members, banks = publication(d)
+    try:
+        with transaction.atomic():
+            User.objects.select_for_update().get(pk=request.user.pk)
+            owned = owned.select_for_update()
+            if op == "publish":
+                return publish(request.user, d, owned, members, banks)
+            if op == "revoke" and not d.get("shareId"):
+                obj = owned.filter(code=str(d.get("code", ""))).first()
+            else:
+                obj = owned.filter(
+                    share_id=s.UUIDField().run_validation(d.get("shareId"))
+                ).first()
+            require(obj, "无权操作")
+            if d.get("shareId"):
+                check_version(obj, d)
+            if op == "revoke":
+                obj.active = False
+                obj.set_access("private")
+            elif op == "rotate":
+                require(not obj.private)
+                obj.rotate()
+            else:
+                mode = d.get("mode")
+                require(mode in ("private", "code", "public"))
+                if mode == "public" and not can_list(request.user):
+                    require(not obj.listed and not obj.review)
+                    mode = "pending"
+                obj.set_access(mode)
+            obj.save()
+            return Response(summary(obj, owner=True))
+    except IntegrityError:
+        return Response({"error": "保存冲突，请刷新重试"}, status=409)

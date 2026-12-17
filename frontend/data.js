@@ -86,6 +86,8 @@ export function materialize(events) {
         head: ev.id,
         archive: b?.archive,
         source: ev.source,
+        shareId: ev.shareId,
+        memberId: ev.memberId,
         version: ev.version,
       });
     } else if (b && kind === "archive") b.archive = value;
@@ -122,6 +124,9 @@ export function revision(data, prev, info = {}) {
     base: prev?.head || null,
     data: content(data),
     ...(prev?.source ? { source: prev.source, version: prev.version } : {}),
+    ...(prev?.shareId
+      ? { shareId: prev.shareId, memberId: prev.memberId }
+      : {}),
     ...info,
   });
 }
@@ -183,7 +188,17 @@ export function validateBackup(x) {
       fail();
     if (
       e.source != null &&
-      (typeof e.source !== "string" || !/^[A-Z0-9]{12}$/.test(e.source))
+      (typeof e.source !== "string" ||
+        !/^(?:[A-Z0-9]{6}|[A-Z0-9]{12})$/.test(e.source))
+    )
+      fail();
+    if (
+      (e.shareId != null || e.memberId != null) &&
+      (!isId(e.shareId) ||
+        !isId(e.memberId) ||
+        !e.source ||
+        !Number.isSafeInteger(e.version) ||
+        e.version < 1)
     )
       fail();
     if (e.version != null && !Number.isSafeInteger(e.version)) fail();
@@ -291,4 +306,63 @@ export function batch(local, sync) {
     items.push(ev);
   }
   return items;
+}
+
+// Match pre-migration copies without sending their private codes to the server.
+// The namespace and UUIDv8 layout must match migration 0002.
+export async function legacySource(banks, shareId) {
+  if (shareId?.[14] !== "8") return;
+  for (const b of banks) {
+    if (!b.source || b.shareId) continue;
+    const bytes = new TextEncoder().encode("laowo:v1:" + b.source);
+    const raw = new Uint8Array(
+      await crypto.subtle.digest("SHA-256", bytes),
+    ).slice(0, 16);
+    raw[6] = 0x80 | (raw[6] & 0x0f);
+    raw[8] = 0x80 | (raw[8] & 0x3f);
+    const hex = Array.from(raw, (n) => n.toString(16).padStart(2, "0")).join(
+      "",
+    );
+    if (hex === shareId.replaceAll("-", "")) return b.source;
+  }
+}
+
+// The share and member identify a copy. A code only grants access and can change.
+export function importPlan(
+  banks,
+  { data, code, shareId, version },
+  legacyCode = code,
+) {
+  const parts = data.banks ?? [data];
+  const changes = [];
+  let changedAnswers = 0,
+    updates = 0,
+    added = 0;
+  for (const part of parts) {
+    const memberId = part.memberId ?? shareId;
+    const old =
+      banks.find((b) => b.shareId === shareId && b.memberId === memberId) ??
+      banks.find(
+        (b) => !b.shareId && b.source === legacyCode && parts.length === 1,
+      );
+    if (old && old.version > version) throw Error("本机版本较新，请重新检查");
+    const source = { source: code, shareId, memberId, version };
+    if (old && old.version === version) {
+      // Bind a replacement code without discarding local edits or progress.
+      if (old.source !== code || !old.shareId)
+        changes.push(revision(old, old, source));
+      continue;
+    }
+    if (old) {
+      updates++;
+      const answers = new Map(
+        old.questions.map((q) => [q.id, JSON.stringify(q.answer)]),
+      );
+      changedAnswers += part.questions.filter(
+        (q) => answers.get(q.id) !== JSON.stringify(q.answer),
+      ).length;
+    } else added++;
+    changes.push(revision(part, old, source));
+  }
+  return { changes, changedAnswers, updates, added, parts };
 }

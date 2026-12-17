@@ -4,6 +4,8 @@ import { parseRow, readFile, key } from "../frontend/import.js";
 import {
   change,
   revision,
+  importPlan,
+  legacySource,
   materialize,
   correct,
   validateBackup,
@@ -168,4 +170,71 @@ test("整份旧题库逐题核对", { skip: !process.env.BANK_FILE }, async () =
       }
     }
   }
+});
+
+test("旧码认领原副本，换码保留编辑，改答案只重置对应题", () => {
+  const q1 = parseRow(["单位{欧姆}", ""]).q;
+  const q2 = parseRow(["判断", "对"]).q;
+  const data = { course: "课程", chapter: "", tags: [], questions: [q1, q2] };
+  const source = crypto.randomUUID().slice(0, 8).toUpperCase() + "ABCD";
+  const shareId = crypto.randomUUID();
+  const initial = revision(data, null, { source, version: 1 });
+  const events = [
+    initial,
+    ...data.questions.map((q) =>
+      change("answer", initial.bank, { qid: q.id, value: true }),
+    ),
+  ];
+  const result = { data, code: source, shareId, version: 1 };
+  const replay = () => materialize(events).banks;
+  const apply = (payload) =>
+    events.push(...importPlan(replay(), payload).changes);
+  apply(result);
+  assert.equal(replay()[0].shareId, shareId);
+  events.push(revision({ ...data, chapter: "本地修改" }, replay()[0]));
+  const alias = { ...result, code: source.slice(0, 6) };
+  apply(alias);
+  assert.equal(replay().length, 1);
+  assert.equal(replay()[0].chapter, "本地修改");
+  assert.equal(replay()[0].progress[q1.id].tries, 1);
+  assert.equal(importPlan(replay(), alias).changes.length, 0);
+  apply({
+    ...alias,
+    version: 2,
+    data: { ...data, questions: [{ ...q1, answer: ["不同"] }, q2] },
+  });
+  assert.equal(replay().length, 1);
+  assert.equal(replay()[0].progress[q1.id].tries, undefined);
+  assert.equal(replay()[0].progress[q2.id].tries, 1);
+  assert.throws(() => importPlan(replay(), alias));
+  const backup = { format: "shuati-next", version: 1, events };
+  assert.deepEqual(materialize(validateBackup(backup).local).banks, replay());
+  assert.throws(() =>
+    validateBackup({
+      ...backup,
+      events: [{ ...events.at(-1), memberId: "broken" }],
+    }),
+  );
+});
+
+test("旧客户端首次打开短码时仍能识别原始长码", async () => {
+  const source = "0".repeat(12);
+  const id = "037596fc-7a09-84b0-b75b-5619306cc6f0";
+  const data = {
+    course: "课程",
+    chapter: "",
+    tags: [],
+    questions: [parseRow(["判断", "对"]).q],
+  };
+  const initial = revision(data, null, { source, version: 1 });
+  const { banks } = materialize([initial]);
+  const original = await legacySource(banks, id);
+  assert.equal(original, source);
+  const plan = importPlan(
+    banks,
+    { data, version: 1, code: "0".repeat(6), shareId: id },
+    original,
+  );
+  assert.equal(plan.added, 0);
+  assert.equal(plan.changes[0].bank, initial.bank);
 });

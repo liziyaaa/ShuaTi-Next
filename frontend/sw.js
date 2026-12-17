@@ -1,10 +1,11 @@
 const prefix = "shuati-next-",
-  cacheName = prefix + "004";
+  cacheName = prefix + "005";
 const shell = [
   "/",
   "/index.html",
   "/app.js",
   "/data.js",
+  "/qrcode.js",
   "/account.js",
   "/ios.css",
   "/icons.js",

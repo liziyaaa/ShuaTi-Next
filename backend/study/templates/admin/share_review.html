@@ -1,0 +1,33 @@
+{% extends "admin/change_form.html" %}
+{% block after_field_sets %}
+{{ block.super }}
+<input type="hidden" name="reviewed" value="{{ reviewed }}">
+{% if chapters %}
+<fieldset class="module">
+  <h2>题库审核 · v{{ original.version }}</h2>
+  {% for bank in chapters %}
+  <details class="form-row">
+    <summary>{{ bank.course }} {{ bank.chapter }} · {{ bank.questions|length }} 题</summary>
+    <p>{{ bank.tags|join:" · " }}</p>
+    <ol>
+    {% for q in bank.questions %}
+      <li><strong>{{ q.stem }}</strong>
+        {% for key, option in q.options.items %}<p>{{ key }}. {{ option }}</p>{% endfor %}
+        <p>答案　{{ q.answer|join:"、" }}</p>
+        {% if q.analysis %}<p>解析　{{ q.analysis }}</p>{% endif %}
+      </li>
+    {% endfor %}
+    </ol>
+  </details>
+  {% endfor %}
+  <div class="submit-row">
+    {% if original.listed %}
+      <button class="button" name="decision" value="reject">从广场下架</button>
+    {% else %}
+      <button class="button" name="decision" value="reject">驳回申请</button>
+      <button class="button default" name="decision" value="approve">通过并公开</button>
+    {% endif %}
+  </div>
+</fieldset>
+{% endif %}
+{% endblock %}

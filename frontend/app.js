@@ -5,6 +5,8 @@ import {
   read,
   change,
   revision,
+  importPlan,
+  legacySource,
   correct,
   content,
   stats,
@@ -329,6 +331,8 @@ function more() {
   modal(
     "题库操作",
     btn("code", "输入题库码", "line", "layout-grid") +
+      btn("courses", "分享课程", "line", "share-2") +
+      (user ? btn("mine", "我的分享", "line", "book-open") : "") +
       btn("archives", "已归档", "line", "folder-archive") +
       templateLink,
   );
@@ -817,7 +821,7 @@ function discover() {
   return (
     heading("发现", btn("code", "题库码", "soft accent", "layout-grid")) +
     `<div class="search">${i("search", 18)}<input type="search" id="catalog" aria-label="搜索公开课程" placeholder="搜索公开课程" value="${e(search)}"></div>
- <h2>共享题库</h2><div id="shared" aria-live="polite">${catalogList()}</div>`
+ <h2>题库广场</h2><div id="shared" aria-live="polite">${catalogList()}</div>`
   );
 }
 function catalogList() {
@@ -838,7 +842,7 @@ function catalogList() {
       (x, j) =>
         `<button class="card shared-item c${j % 3}" data-go="fetch" data-id="${e(x.code)}">
     <span class="book">${i(["wave", "book-open", "layout-grid"][j % 3], 24)}</span>
-    <span class="bank-title"><strong>${e(x.course)}</strong><small>版本 ${e(x.version)}</small></span>
+    <span class="bank-title"><strong>${e(x.course)}</strong><small>${x.chapters} 章 · v${x.version} · ${e(x.code)}</small></span>
     ${i("chevron-right", 18)}</button>`,
     )
     .join("");
@@ -865,75 +869,285 @@ function code() {
         "题库码或分享链接",
         "code",
         "",
-        'placeholder="粘贴同学发来的链接" required',
+        'placeholder="6 位短码、12 位题库码或链接" required autocapitalize="characters"',
       ) +
       submit("预览题库"),
     (d) => download(d.code.trim().split("#share=").pop().toUpperCase()),
   );
 }
+function groupCourses(list) {
+  const grouped = new Map();
+  for (const b of list) {
+    if (!grouped.has(b.course)) grouped.set(b.course, []);
+    grouped.get(b.course).push(b);
+  }
+  return [...grouped];
+}
+const courseDetails = (list) =>
+  `${list.length} 章 · ${list.reduce((n, b) => n + b.questions.length, 0)} 题`;
+function courseSummary(list) {
+  return groupCourses(list)
+    .map(
+      ([course, items]) =>
+        `<div class="share-row"><strong>${e(course)}</strong><small>${courseDetails(items)}</small></div>`,
+    )
+    .join("");
+}
 async function download(code) {
-  if (!/^[A-Z0-9]{12}$/.test(code)) throw Error("请输入 12 位题库码或完整链接");
+  code = code.trim().toUpperCase();
+  if (!/^(?:[A-Z0-9]{6}|[A-Z0-9]{12})$/.test(code))
+    throw Error("请输入 6 位短码、12 位题库码或完整链接");
   if (!profile.csrf) await identify();
   const who = user;
-  const { data, version } = await call("share", { op: "fetch", code });
+  const result = await call("share", { op: "fetch", code });
+  const original = await legacySource(banks, result.shareId);
   if (who !== user) return;
-  const b = banks.find((b) => b.source === code);
-  const old = new Map(b?.questions.map((q) => [q.id, q]));
-  let changes = data.questions.filter(
-    (q) => JSON.stringify(old.get(q.id)?.answer) !== JSON.stringify(q.answer),
-  ).length;
-  const same = b && version <= b.version;
+  const { changes, changedAnswers, updates, added, parts } = importPlan(
+    banks,
+    result,
+    original,
+  );
+  const group = parts.length > 1;
+  const title = group ? "题库预览" : parts[0].course;
+  const label = updates
+    ? "更新本机副本"
+    : added
+      ? "保存到本机"
+      : "更新本机题库码";
   modal(
-    data.course,
-    duck("hello", 112) +
+    title,
+    (group ? courseSummary(parts) : duck("hello", 112)) +
       hint(
-        [data.chapter, data.questions.length + " 题", "v" + version]
-          .filter(Boolean)
-          .join(" · "),
+        [
+          group
+            ? courseDetails(parts)
+            : [parts[0].chapter, parts[0].questions.length + " 题"]
+                .filter(Boolean)
+                .join(" · "),
+          "v" + result.version,
+        ].join(" · "),
       ) +
-      hint(
-        same
-          ? "当前已是最新版本"
-          : b
-            ? `新增或更改答案 ${changes} 题。这些题需要重新练习，更新会覆盖本机题目编辑，当前考试保持原版本。`
-            : "保存后可独立练习，个人进度不会分享给发布者。",
-      ) +
-      (same
-        ? btn("close", "知道了")
-        : submit(b ? "更新本机副本" : "保存到本机")),
+      (updates
+        ? hint(
+            `新增或更改答案 ${changedAnswers} 题。更新会覆盖本机题目编辑，当前考试保持原版本。`,
+          )
+        : !added
+          ? hint("当前已是最新版本")
+          : "") +
+      (changes.length ? submit(label) : btn("close", "知道了")),
     async () => {
-      await append([revision(data, b, { source: code, version })]);
+      if (!changes.length || user !== who) return;
+      if (changes.some((ev) => (get(ev.bank)?.head ?? null) !== ev.base))
+        throw Error("本机题库已变化，请重新预览");
+      await append(changes);
       go("home");
       toast("已保存到本机");
     },
   );
 }
-async function share(b) {
+
+const visibility = {
+  code: "仅凭码",
+  private: "私有",
+  pending: "审核中",
+  public: "已公开",
+  rejected: "未通过",
+};
+let selectedShare;
+function selectCourses() {
   if (!user) return auth();
-  if (!profile.publish) throw Error("此账号没有发布权限，请联系管理员");
+  const groups = groupCourses(active());
+  if (!groups.length) return toast("请先导入题库");
+  modal(
+    "分享课程",
+    groups
+      .map(
+        ([course, items], index) =>
+          `<label class="inline sheet"><input type="checkbox" name="course" value="${index}">${e(course)}<span>${courseDetails(items)}</span></label>`,
+      )
+      .join("") + submit("下一步"),
+    (_, form) => {
+      const parts = new FormData(form)
+        .getAll("course")
+        .flatMap((index) => groups[index][1]);
+      if (!parts.length) throw Error("请选择要分享的课程");
+      return share(parts);
+    },
+  );
+}
+async function myShares(id) {
+  if (!user) return auth();
+  const who = user;
+  const items = await call("share", { op: "mine", user });
+  if (who !== user) return;
+  if (id) {
+    const item = items.find((x) => x.shareId === id);
+    if (!item) throw Error("分享已失效");
+    return manageShare(item);
+  }
+  modal(
+    "我的分享",
+    (items.length
+      ? items
+          .map(
+            (item) =>
+              `<button type="button" class="line" data-go="manageShare" data-id="${e(item.shareId)}">
+      <span class="bank-title"><strong>${e(item.course)}</strong><small>${item.chapters} 章 · v${item.version} · ${visibility[item.status]}</small></span>${i("chevron-right", 18)}</button>`,
+          )
+          .join("")
+      : hint("暂无分享")) + btn("courses", "分享课程", "primary full", "plus"),
+  );
+}
+async function share(parts) {
+  if (!user) return auth();
   const who = user;
   const list = await call("share", { op: "mine", user });
   if (user !== who) return;
-  const item = list.find((x) => x.bank === b.id);
+  const ids = new Set(parts.map((b) => b.id));
+  const item = list.find(
+    (x) =>
+      x.members.length === ids.size && x.members.every((id) => ids.has(id)),
+  );
+  if (item) return manageShare(item);
   modal(
     "分享题库",
-    hint(
-      "仅分享题目、解析、课程和标签。请先确认有分享权限。撤销后，已经保存的副本仍可使用。",
-    ) +
-      (item
-        ? `<h3>v${item.version} · ${e(item.code)}</h3>${field("分享链接", "url", url(item.code), "readonly")}${btn("copy", "复制链接", "text", "copy")}${btn("revoke", "撤销分享", "text", "", item.code)}`
+    courseSummary(parts) +
+      (parts.length === 1 ? hint(parts[0].chapter) : "") +
+      hint("仅凭码访问，不含个人进度。请确认有权分享。") +
+      submit("生成题库码"),
+    () => publishParts(parts),
+  );
+}
+function shareRef(item) {
+  return (
+    item && {
+      shareId: item.shareId,
+      version: item.version,
+      updated: item.updated,
+    }
+  );
+}
+async function publishParts(parts, item) {
+  const who = user;
+  if (parts.some((b) => !b || get(b.id)?.head !== b.head))
+    throw Error("题库已变化，请重新打开");
+  const body = {
+    op: "publish",
+    user,
+    ...shareRef(item),
+    banks: parts.map((b) => ({ bank: b.id, data: content(b) })),
+  };
+  if (new Blob([JSON.stringify(body)]).size > 5000000)
+    throw Error("分享内容过大，请分开分享");
+  const result = await call("share", body);
+  if (who === user) manageShare(result);
+}
+function manageShare(item) {
+  selectedShare = item;
+  const parts = item.members.map(get);
+  const complete = parts.every(Boolean);
+  const code = item.shortCode || item.code;
+  const status = item.status;
+  const canApply =
+    status === "code" || (status === "rejected" && profile.publish);
+  const heading = item.course;
+  modal(
+    "分享题库",
+    `<div class="share-row"><strong>${e(heading)}</strong><small>${visibility[status]} · v${item.version}</small></div>` +
+      (code
+        ? `<div class="share-code"><b>${e(code)}</b>${ico("copyCode", "copy", "复制题库码")}</div>
+      <input aria-label="分享链接" name="url" value="${e(url(code))}" readonly>
+      <div class="share-actions">${btn("copy", "复制链接", "soft", "copy")}${btn("qr", "二维码", "soft", "layout-grid")}</div>`
         : "") +
-      submit(item ? "发布新版本" : "生成题库码"),
+      (canApply
+        ? btn(
+            "access",
+            profile.publish ? "公开到题库广场" : "申请公开",
+            "line",
+            "compass",
+            "public",
+          )
+        : "") +
+      (status !== "code"
+        ? btn(
+            "access",
+            status === "pending"
+              ? "撤回申请"
+              : status === "public"
+                ? "改为仅凭码"
+                : "开启凭码分享",
+            "line",
+            "share-2",
+            "code",
+          )
+        : "") +
+      (code
+        ? btn("access", "设为私有", "line", "lock", "private") +
+          btn("rotate", "更换题库码", "line", "refresh-cw")
+        : "") +
+      (complete
+        ? submit("发布新版本")
+        : hint("请在有完整原题库的设备发布新版")) +
+      btn("revoke", "撤销分享", "text full"),
     async () => {
-      await call("share", {
-        user,
-        op: "publish",
-        bank: b.id,
-        data: content(b),
-        version: item?.version,
-      });
-      await share(b);
+      if (!complete) return;
+      if (status === "public" && !profile.publish)
+        return modal(
+          "提交新版审核",
+          hint("审核期间暂停广场展示和短码访问。原 12 位码可获取新版。") +
+            submit("提交审核"),
+          () => publishParts(parts, item),
+        );
+      return publishParts(parts, item);
     },
+  );
+}
+function shareAction(op, mode) {
+  const item = selectedShare;
+  const action = mode || op;
+  const text = {
+    revoke: ["撤销分享", "所有链接立即失效，已保存的副本仍可使用。"],
+    rotate: [
+      "更换题库码",
+      "旧码、链接和二维码立即失效，已保存的副本仍可使用。",
+    ],
+    private: [
+      "设为私有",
+      "所有旧码立即失效。仅你能管理，已保存的副本仍可使用。",
+    ],
+    public: [
+      profile.publish ? "公开到题库广场" : "申请公开",
+      profile.publish
+        ? "所有人都可以搜索和保存这份题库。"
+        : "审核通过后，所有人都可以搜索和保存这份题库。",
+    ],
+    code: ["仅凭码分享", "停止广场展示和短码访问。"],
+  }[action];
+  async function apply() {
+    const who = user;
+    const updated = await call("share", { op, user, mode, ...shareRef(item) });
+    if (user !== who) return;
+    if (op === "revoke") {
+      close();
+      toast("已撤销");
+      return;
+    }
+    manageShare(updated);
+  }
+  if (mode === "code" && item.status !== "public") return apply();
+  modal(text[0], hint(text[1]) + submit("确认"), apply);
+}
+async function showQr() {
+  const item = selectedShare;
+  const code = item.shortCode || item.code;
+  const { default: qrcode } = await import("./qrcode.js");
+  const qr = qrcode(0, "M");
+  qr.addData(url(code));
+  qr.make();
+  modal(
+    "分享二维码",
+    `<div class="share-qr">${qr.createSvgTag({ scalable: true, title: "题库二维码" })}<h3>${e(code)}</h3></div>` +
+      btn("backShare", "返回", "soft full"),
   );
 }
 function me() {
@@ -957,6 +1171,7 @@ function me() {
    ...(user
      ? [
          ["sync", "同步与本机题库", "refresh-cw"],
+         ["mine", "我的分享", "share-2"],
          ["password", "修改密码", "shield-check"],
        ]
      : []),
@@ -1289,19 +1504,27 @@ async function click(ev) {
     editq: () => editq(b, number),
     newq: () => editq(b, -1),
     code,
-    share: () => share(b),
+    share: () => share([b]),
+    courses: selectCourses,
+    mine: () => myShares(),
+    manageShare: () => myShares(id),
     updateBank: () => download(b.source),
     fetch: () => download(id),
     copy: async () => {
       await navigator.clipboard.writeText($("dialog input[name=url]").value);
       toast("链接已复制");
     },
-    revoke: () =>
-      ask("撤销分享", "此前保存的离线副本仍可继续使用。", "撤销", async () => {
-        await call("share", { op: "revoke", code: id, user });
-        close();
-        toast("已撤销");
-      }),
+    copyCode: async () => {
+      await navigator.clipboard.writeText(
+        selectedShare.shortCode || selectedShare.code,
+      );
+      toast("题库码已复制");
+    },
+    qr: showQr,
+    backShare: () => manageShare(selectedShare),
+    access: () => shareAction("access", id),
+    rotate: () => shareAction("rotate"),
+    revoke: () => shareAction("revoke"),
     pick: () => $("#file").click(),
     restore: () => $("#restore").click(),
     backup,

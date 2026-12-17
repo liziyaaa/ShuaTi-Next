@@ -175,7 +175,11 @@ class Platform(TestCase):
         self.assertEqual(obj["version"], 2)
         self.assertNotIn("private", str(obj))
         self.client.force_login(self.bob)
-        self.send(SHARE, {**self.pub, "user": "bob"}, 403)
+        self.send(
+            SHARE,
+            {**self.pub, "user": "bob", "shareId": share["shareId"], "version": 2},
+            400,
+        )
         revoke = dict(op="revoke", user="bob", code=share["code"])
         self.send(SHARE, revoke, 400)
         self.client.force_login(self.alice)
@@ -186,3 +190,113 @@ class Platform(TestCase):
         share = self.send(SHARE, self.pub)
         Share.objects.update(expires=timezone.now())
         self.send(SHARE, dict(op="fetch", code=share["code"]), 404)
+
+    def test_share_moderation_and_access(self):
+        self.client.logout()
+        r = self.client.post(SHARE, self.pub, content_type="application/json")
+        self.assertEqual(r.status_code, 403)
+        self.client.force_login(self.bob)
+        pub = {**self.pub, "user": "bob", "listed": True, "status": "public"}
+        share = self.send(SHARE, pub)
+        self.assertEqual(share["status"], "code")
+        self.assertEqual(len(share["code"]), 12)
+        request = dict(
+            user="bob", op="access", shareId=share["shareId"], version=1, mode="public"
+        )
+        pending = self.send(SHARE, request)
+        self.assertEqual(pending["status"], "pending")
+        self.assertEqual(self.client.get(SHARE).json(), [])
+        self.alice.is_staff = True
+        self.alice.save()
+        moderator = Client()
+        moderator.force_login(self.alice)
+        path = f"/admin/study/share/{Share.objects.get().pk}/change/"
+        self.assertEqual(self.client.get(path).status_code, 302)
+        self.assertContains(moderator.get(path), self.bank["questions"][0]["stem"])
+
+        def decide(item, action):
+            r = moderator.post(path, dict(reviewed=item["updated"], decision=action))
+            self.assertEqual(r.status_code, 302)
+
+        decide(pending, "approve")
+        public = self.client.get(SHARE).json()[0]
+        self.assertEqual(len(public["code"]), 6)
+        self.assertNotIn(share["code"], str(public))
+        fetch = dict(op="fetch", code=public["code"].lower())
+        by_short = self.send(SHARE, fetch)
+        self.assertNotIn(share["code"], str(by_short))
+        by_long = self.send(SHARE, dict(op="fetch", code=share["code"]))
+        self.assertEqual(by_short["data"], by_long["data"])
+        self.assertEqual(by_short["shareId"], share["shareId"])
+        updated = self.send(SHARE, {**pub, "version": 1})
+        self.assertEqual(updated["status"], "pending")
+        self.send(SHARE, fetch, 404)
+        self.assertEqual(self.client.get(SHARE).json(), [])
+        decide(pending, "approve")
+        self.send(SHARE, fetch, 404)
+        decide(updated, "approve")
+        self.assertEqual(self.send(SHARE, fetch)["version"], 2)
+        self.send(SHARE, {**request, "mode": "code", "version": 2})
+        self.send(SHARE, fetch, 404)
+        reapplied = self.send(SHARE, {**request, "version": 2})
+        decide(reapplied, "reject")
+        self.assertEqual(
+            self.send(SHARE, dict(user="bob", op="mine"))[0]["status"], "rejected"
+        )
+        self.assertEqual(self.client.get(SHARE).json(), [])
+
+    def test_group_identifiers_rotation_and_privacy(self):
+        members = [
+            dict(bank=self.id, data=self.bank),
+            dict(
+                bank=uid(), data={**self.bank, "course": "第二门", "progress": {"x": 1}}
+            ),
+        ]
+        pub = dict(op="publish", user="alice", banks=members)
+        self.send(SHARE, {**pub, "banks": members * 2}, 400)
+        self.send(SHARE, {**pub, "banks": [members[0], {}]}, 400)
+        self.assertFalse(Share.objects.exists())
+        share = self.send(SHARE, pub)
+
+        def get(code, status=200):
+            return self.send(SHARE, dict(op="fetch", code=code), status)
+
+        first = get(share["code"])["data"]["banks"]
+        self.assertEqual(len(first), 2)
+        self.assertNotIn("progress", str(first))
+        self.assertNotIn("hidden", str(first))
+        update = dict(version=1, user="alice", shareId=share["shareId"])
+        access = dict(**update, op="access", mode="public")
+        listed = self.send(SHARE, access)
+        self.assertEqual(listed["status"], "public")
+        self.assertEqual(get(listed["shortCode"])["data"]["banks"], first)
+        self.send(
+            SHARE, {**access, "mode": "private", "updated": share["updated"]}, 400
+        )
+        rotated = self.send(SHARE, dict(**update, op="rotate"))
+        get(share["code"], 404)
+        get(listed["shortCode"], 404)
+        self.assertEqual(get(rotated["code"])["shareId"], share["shareId"])
+        self.assertEqual(get(rotated["shortCode"])["data"]["banks"], first)
+        v2 = self.send(SHARE, {**pub, **update, "banks": members[::-1]})
+        self.assertEqual(v2["version"], 2)
+        self.assertEqual(get(v2["shortCode"])["data"]["banks"], first[::-1])
+        private = self.send(SHARE, {**access, "mode": "private", "version": 2})
+        self.assertIsNone(private["code"])
+        get(v2["shortCode"], 404)
+        get(v2["code"], 404)
+        get(Share.objects.get().code, 404)
+        self.assertEqual(self.client.get(SHARE).json(), [])
+        self.assertEqual(Edition.objects.count(), 2)
+        enabled = self.send(SHARE, {**access, "mode": "code", "version": 2})
+        self.assertEqual(get(enabled["code"])["version"], 2)
+        ev = {
+            **self.ev,
+            "source": v2["shortCode"],
+            "shareId": share["shareId"],
+            "memberId": first[0]["memberId"],
+            "version": 1,
+        }
+        saved = self.send(SYNC, dict(user="alice", events=[ev]))["events"][0]
+        for k in ("shareId", "memberId", "source"):
+            self.assertEqual(saved[k], ev[k])
