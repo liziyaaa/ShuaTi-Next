@@ -105,8 +105,7 @@ let page = "home",
   banks = [],
   history = [],
   status = "",
-  onlineReady = false,
-  pendingWorker;
+  onlineReady = false;
 let group = "wrong",
   catalog = [],
   archives = false,
@@ -167,7 +166,7 @@ function header() {
     .join("");
   $("#identity").innerHTML =
     `<small>${onlineReady ? '<b class="dot"></b>可离线使用' : "本机练习"}</small>` +
-    btn("me", user || "未登录", "account", "user-round");
+    btn(user ? "me" : "login", user || "未登录", "account", "user-round");
 }
 function render() {
   header();
@@ -198,7 +197,7 @@ function hero() {
 }
 function bankCard(b, k) {
   const st = stats(b);
-  return `<article><div class="row"><span class="tile c${k % 3}">${i(["book-text", "layers-3", "graduation-cap"][k % 3], 25)}</span>${ico("menu", "ellipsis", "管理题库", b.id)}</div><h3>${e(b.course)}</h3><div class="meta">${e([b.chapter, ...b.tags].filter(Boolean).join(" · ") || "全部章节")} · ${st.total} 题</div><div class="row"><small>已练 ${st.done} / ${st.total}</small><small>${st.pct}%</small></div>${progress(st.pct)}<div class="row"><small>${state.sync.includes(b.id) ? "已开启同步" : "仅本机"}${b.version ? " · v" + b.version : ""}</small>${btn(b.archive ? "archive" : "choose", b.archive ? "取消归档" : "开始练习", "text", "", b.id)}</div></article>`;
+  return `<article><div class="row"><span class="tile c${k % 3}">${i(["book-text", "layers-3", "graduation-cap"][k % 3], 25)}</span>${ico("menu", "ellipsis", "管理题库", b.id)}</div><h3>${e(b.course)}</h3><div class="meta">${e([b.chapter, ...b.tags].filter(Boolean).join(" · ") || "全部章节")} · ${st.total} 题</div><div class="row"><small>已练 ${st.done} / ${st.total}</small><small>${st.pct}%</small></div>${progress(st.pct)}<div class="row"><small>${state.sync.includes(b.id) ? "已开启同步" : "仅本机"}${b.version ? " · v" + e(b.version) : ""}</small>${btn(b.archive ? "archive" : "choose", b.archive ? "取消归档" : "开始练习", "text", "", b.id)}</div></article>`;
 }
 function sampleCards() {
   return `<div class="row section"><h2>示例题库</h2><small>点击试练</small></div><div class="grid">${samples.map((b, k) => `<button class="sample" data-go="sample" data-id="${k}"><span class="tile c${k}">${i(b.icon, 25)}</span><span><strong>${b.course}</strong><small>${b.chapter} · ${b.questions.length} 题</small></span>${i("chevron-right", 18)}</button>`).join("")}</div>`;
@@ -224,7 +223,7 @@ function home() {
       ? `<div class="row section"><h2>${archives ? "已归档" : "全部题库"} <small>${list.length}</small></h2>${btn("archives", archives ? "返回题库" : "归档", "text", "folder-archive")}</div>
  <input id="filter" type="search" placeholder="搜索课程、章节或标签" aria-label="搜索题库"><div class="grid" id="cards">${list.map(bankCard).join("")}</div>${list.length ? "" : empty("这里还没有题库")}</div>`
       : sampleCards()) +
-    `<div class="footer">${i("shield-check", 16)} 文件在本机解析，开启同步或分享后才会上传</div>`
+    `<div class="footer">${i("shield-check", 16)} 文件在本机解析，开启同步或分享后才会上传</div><div class="template"><a href="/template.xlsx" download="我爱刷题-导入模板.xlsx">下载 Excel 模板与示例</a></div>`
   );
 }
 function choose(b, mode = "顺序", exam = false) {
@@ -495,7 +494,7 @@ async function preview(file) {
       groups
         .map((g, k) => {
           const qs = g.rows.filter((r) => r.q);
-          return `<section class="sheet"><label class="inline"><input type="checkbox" name="g${k}" ${qs.length ? "checked" : "disabled"}>${e(g.title)} · ${qs.length} 题</label>
+          return `<section class="sheet"><label class="inline"><input type="checkbox" name="g${k}" ${qs.length ? (g.title === "填写示例" && groups.some((other) => other !== g && other.rows.some((r) => r.q)) ? "" : "checked") : "disabled"}>${e(g.title)} · ${qs.length} 题</label>
    ${hint(
      Object.entries(types)
        .map(([v, t]) => [t, qs.filter((r) => r.q.type === v).length])
@@ -693,7 +692,7 @@ async function download(code) {
         same
           ? "当前已是最新版本"
           : b
-            ? `新增或更改答案 ${changes} 题。这些题需要重新练习，当前考试保持原版本。`
+            ? `新增或更改答案 ${changes} 题。这些题需要重新练习，更新会覆盖本机题目编辑，当前考试保持原版本。`
             : "保存后可独立练习，个人进度不会分享给发布者。",
       ) +
       (same
@@ -749,7 +748,7 @@ function me() {
   return (
     heading("我的") +
     `<section class="card"><div class="row"><h2>${e(user || "本机访客")}</h2>${user ? btn("logout", "退出", "soft", "log-out") : btn("login", "登录 / 注册", "primary")}</div>
- ${hint(user ? status || "已启用 " + state.sync.length + " 个题库 · " + pending() + " 项待同步" : "数据只在此设备保存，请定期备份。")}
+ ${hint(user ? (pending() ? pending() + " 项待同步 · " + (status.startsWith("同步失败") ? status : "请保持联网") : status) || "已启用 " + state.sync.length + " 个题库 · " + pending() + " 项待同步" : "数据只在此设备保存，请定期备份。")}
  <div class="stats">${tiles.map(([k, v]) => `<div><b>${v}</b><small>${k}</small></div>`).join("")}</div></section>
  <section class="card menu">${[
    ...(user
@@ -766,7 +765,9 @@ function me() {
    ["version", "检查更新", "refresh-cw"],
  ]
    .map(([a, t, n]) => btn(a, t, "line", n))
-   .join("")}</section><p class="footer">我爱刷题 Pro · 校内试用版</p>`
+   .join(
+     "",
+   )}</section><p class="footer">我爱刷题 Pro · 校内试用版 0.2 · ${onlineReady ? "可离线使用" : "正在检查离线状态"}</p>`
   );
 }
 function auth(signup = false, password = false) {
@@ -848,6 +849,7 @@ async function sync() {
         events = batch(state.local, state.sync);
       const res = await call("sync", { user, cursor, events });
       if (user !== who) return;
+      if (!events.length && !res.events.length && !res.more) break;
       const ids = new Set(res.events.map((ev) => ev.id));
       await save((s) => {
         if (cursor !== s.cursor) throw Error("同步游标变化，请重试");
@@ -1236,6 +1238,10 @@ async function boot() {
   render();
   if ("serviceWorker" in navigator) {
     let previous = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.ready.then(() => {
+      onlineReady = true;
+      header();
+    });
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (previous && !state.run?.exam) location.reload();
       previous = true;
@@ -1252,16 +1258,11 @@ async function boot() {
         reg.addEventListener("updatefound", () =>
           reg.installing?.addEventListener("statechange", notify),
         );
-        return navigator.serviceWorker.ready;
-      })
-      .then(() => {
-        onlineReady = true;
-        header();
       })
       .catch(console.warn);
   }
-  handleLink();
-  if (user) sync();
+  if (location.hash.startsWith("#share=")) handleLink();
+  else if (user) sync();
   else identify().catch(() => {});
 }
 boot().catch(error);

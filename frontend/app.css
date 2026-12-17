@@ -849,7 +849,7 @@ summary {
     padding: 10px;
   }
 }
-@media (max-width: 390px) {
+@media (max-width: 368px) {
   #identity small {
     display: none;
   }
@@ -860,4 +860,17 @@ summary {
     padding: 13px 8px;
     gap: 7px;
   }
+}
+
+.template {
+  text-align: center;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.template a {
+  color: var(--primary);
+  text-underline-offset: 3px;
+}
+.account {
+  overflow-wrap: anywhere;
 }

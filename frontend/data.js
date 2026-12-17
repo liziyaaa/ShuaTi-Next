@@ -121,6 +121,7 @@ export function revision(data, prev, info = {}) {
   return change("bank", prev?.id || uuid(), {
     base: prev?.head || null,
     data: content(data),
+    ...(prev?.source ? { source: prev.source, version: prev.version } : {}),
     ...info,
   });
 }
@@ -180,7 +181,18 @@ export function validateBackup(x) {
         ))
     )
       fail();
-    if (e.source && !/^[A-Z0-9]{12}$/.test(e.source)) fail();
+    if (
+      e.source != null &&
+      (typeof e.source !== "string" || !/^[A-Z0-9]{12}$/.test(e.source))
+    )
+      fail();
+    if (e.version != null && !Number.isSafeInteger(e.version)) fail();
+    if (["answer", "star", "master"].includes(e.kind) && !isId(e.qid)) fail();
+    if (
+      ["answer", "star", "master", "archive"].includes(e.kind) &&
+      typeof e.value !== "boolean"
+    )
+      fail();
   }
   if (
     x.run &&
@@ -188,7 +200,12 @@ export function validateBackup(x) {
       !isId(x.run.bank) ||
       !Array.isArray(x.run.picks) ||
       !Array.isArray(x.run.sent) ||
+      !Number.isSafeInteger(x.run.index) ||
       !x.run.data.questions[x.run.index] ||
+      x.run.picks.length !== x.run.data.questions.length ||
+      x.run.sent.length !== x.run.picks.length ||
+      !x.run.sent.every((v) => typeof v === "boolean") ||
+      typeof x.run.exam !== "boolean" ||
       !x.run.picks.every(
         (p) => Array.isArray(p) && p.every((a) => typeof a === "string"),
       ))

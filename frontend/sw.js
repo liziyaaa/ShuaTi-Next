@@ -1,5 +1,5 @@
 const prefix = "shuati-next-",
-  cacheName = prefix + "001";
+  cacheName = prefix + "002";
 const shell = [
   "/",
   "/index.html",
@@ -12,6 +12,7 @@ const shell = [
   "/app.css",
   "/themes.css",
   "/cover.svg",
+  "/template.xlsx",
   "/logo.svg",
   "/192.png",
   "/512.png",

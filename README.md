@@ -1,0 +1,92 @@
+# 我爱刷题 Pro · ShuaTi Next
+
+面向校内自测的离线优先刷题应用。前端使用原生 ES Modules、IndexedDB 和 Service Worker，后端使用 Django、DRF 和 PostgreSQL。同域 HTTPS 提供前端、接口和后台。线上不加载 GitHub Pages、Supabase、CDN 或第三方统计脚本。
+
+## 第一次使用
+
+1. 打开首页，点击「试做一组」或下载 [Excel 模板](frontend/template.xlsx)。在「我的题库」表中从第二行开始填写，另一张表有六道示例。
+2. 通过「导入题库」选择文件。可选工作表、课程、章节和标签。核对异常行及重复项后再确认。
+3. 「开始练习」可选顺序、随机、未做、错题、收藏，支持自动反馈、手动提交或模拟考试。模拟考试交卷后在「我的 → 考试记录」查看试卷。练习与考试的中断位置保存在本机。
+4. iPhone 用 Safari 共享菜单添加到主屏幕，安卓用 Chrome 安装，Windows 用 Edge 安装。请先在实际使用的窗口中打开并保存题库，确认可离线后再断网。清除站点数据、换域名或更换设备前请导出备份。
+5. 访客无需账号。注册后自主勾选要复制和同步的题库。访客原件仍留在当前设备。使用自己的设备，避免在公用电脑上留存私有题库。
+
+## 文件约定
+
+| 文件 | 解析规则 |
+| --- | --- |
+| .xlsx | A 题干、B 答案、C 解析，D 到 J 依次对应 A 到 G。支持学习通脚本的「任选」无表头工作表。选项可留空位。请先将公式粘贴为值。 |
+| 选择与判断 | 多选写 AC 或 A、C。判断可写正确、错误、√、×、Y、N、TRUE、FALSE。 |
+| 填空 | 可将答案放在题干花括号中并留空 B 列，或在题干用 ____ 标记、在 B 列填写答案，多空用竖线分隔。易混淆的公式需人工确认。 |
+| 旧版 JSON | 通过「导入题库」选择 v2 备份或错题收藏导出，只取题库和题目，重新编号，忽略账号、权限和学习状态。 |
+| 新版 JSON | 通过「我的 → 导出完整备份」保存当前本机资料，退出登录后从「恢复新版备份」替换访客资料。备份含答案、学习记录与可能的分享码，请私下保管。 |
+
+## 账号与分享
+
+在自己的服务器终端执行下列命令，生成单次邀请码。第一条授予普通学习权限，第二条额外授予发布题库权限。邀请码属于私密信息，不要提交到 Git 或截图公开。
+
+```bash
+shuati-manage shell -c 'from study.models import Invite; print(Invite.objects.create().code)'
+shuati-manage shell -c 'from study.models import Invite; print(Invite.objects.create(publisher=True).code)'
+```
+
+- 用户名为 3 到 30 位字母、数字或下划线，按小写处理。校内试用暂未接入邮件或短信。登录用户可以修改密码。管理员核实身份后可在服务器运行 `shuati-manage changepassword 用户名`。
+- 发布者可从题库卡片的更多菜单生成题库码、复制链接、发布新版或撤销。链接只提供题库内容，个人记录按账号隔离。撤销不能收回已有副本。新版本由接收者手动确认，更新将覆盖副本中的题目编辑。
+- 管理员在服务器交互运行 `shuati-manage createsuperuser` 后访问同域的 `/admin/` 管理邀请码、账号和分享可见性。只有审核后标记 listed 的版本会出现在发现页。新版本需重新审核。生产环境没有预设管理员或默认密码。
+- 增量同步按用户保存带 UUID 的操作，服务端逐账号串行提交，客户端按游标拉取。删除保留标记，近同时修改同一题库时另存冲突副本。答题按事件去重，收藏和掌握状态按服务端接收顺序生效。同步不是远程擦除，当前事件日志会保留历史版本。
+
+## 本地开发
+
+使用 Python 3.10–3.13 和 Node.js 22 以上。前端无需构建，开发模式使用 SQLite，重启开发进程会重置临时签名密钥，需重新登录。生产模式要求传入密钥和站点主机并使用 PostgreSQL。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python backend/manage.py migrate
+python backend/manage.py runserver 127.0.0.1:8108 --noreload
+```
+
+Windows PowerShell 中激活环境可用 `.\\.venv\\Scripts\\Activate.ps1`。本机地址为 http://127.0.0.1:8108/ 。更新前端资源时同步递增 frontend/sw.js 的缓存版本号。
+
+## 验证
+
+```bash
+node --test tests/*.test.js
+python backend/manage.py test study
+python -m pip install playwright openpyxl
+python -m playwright install chromium
+python tests/browser.py
+```
+
+浏览器测试要求另一个进程在本机 8108 端口运行上面的开发服务。设置 ORIGINAL 为原版模板路径可测试说明行过滤。设置 TEST_INVITE 为一次性本地发布者邀请码可额外测试跨设备重连、重放、访客隔离、分享和更新。不要对线上库运行测试。tests/workload.py 仅接受名称以 shuati_bench_ 开头、已迁移的空白 PostgreSQL 库。其耗时覆盖 Django 请求处理和数据库，不代表公网延迟或并发容量。
+
+## 部署与运行
+
+适用独立的 Ubuntu 22.04 x86_64 主机，使用固定公网 IPv4，开放网站 TCP 80 和 443。请先确认端口及系统服务名可用。所有步骤都在自己管理的主机执行。公网 IP 和密钥均由部署时传入或生成。自有域名需单独调整证书方案、访问地址和站点配置。
+
+1. 安装 PostgreSQL、python3-venv、git、curl、cron、age 和 ca-certificates。将官方 Caddy 2.11 可执行文件安装到 /opt/shuati-caddy。在 /opt/shuati-acme 下建立独立虚拟环境，安装 Certbot 5.4 或更高兼容版本。
+2. 设置 HOST 为公网 IPv4。在空闲的 80 端口临时提供 /var/www/shuati-acme 目录。用 Certbot 申请短期 IP 证书，在终端核对并接受 CA 条款。
+3. 核对已审核的代码提交后，从项目根目录执行部署。安装脚本从该提交导出独立版本到 /opt/shuati/releases，切换 current 软链接。数据库通过本机 peer 认证，不在应用里保存数据库密码。
+
+```bash
+install -d -m755 /var/www/shuati-acme
+systemd-run --unit=shuati-verify -p User=nobody -p AmbientCapabilities=CAP_NET_BIND_SERVICE /usr/bin/python3 -m http.server 80 --directory /var/www/shuati-acme
+/opt/shuati-acme/bin/certbot certonly --preferred-profile shortlived --webroot -w /var/www/shuati-acme --ip-address "$HOST"
+bash deploy/install.sh "$HOST"
+systemctl status shuati shuati-web postgresql cron
+curl -fsS "https://$HOST/health/"
+```
+
+首次安装会把一个单次发布者邀请码写入 root 的受限文件。后续部署保留原密钥、数据库和备份。服务端代理仅开放 80/443，Gunicorn 绑定回环地址 8050。证书每 6 小时检查一次，更新后重启 Web 服务。排错查看 `journalctl -u shuati -u shuati-web` 与 Certbot 日志。升级需审查新提交和迁移。回滚前先核对数据库是否向后兼容，可将 current 软链接切回保留的版本并重启两个服务。
+
+## 备份与试用边界
+
+每天按服务器时区 03:15 导出 PostgreSQL 并用 age 加密，在 /var/backups/shuati 保留约 14 日。可手动运行 `shuati-backup`。恢复演练请创建独立空库，使用下列命令，核对表结构、题库和账号。不要直接覆盖在线数据库。
+
+```bash
+age -d -i /etc/shuati/backup.key "$BACKUP" | runuser -u shuati -- pg_restore --exit-on-error --no-owner -d "$EMPTY_DB"
+```
+
+备份和密钥仍在同台服务器，需要另行安排可信的异地备份并分开保管密钥。账号体系适用于邀请测试，管理后台应限制访问来源。现有单机容量未做全校规模验证。大题库和长时间历史记录会增加本地写入成本。正式推广前需完成真机安装、校园网络和集中同步验证，明确内容授权、个人信息处理、数据留存与删除、部署地域和适用的运营要求。
+
+图标使用 Lucide，许可见 [LUCIDE-LICENSE.txt](frontend/LUCIDE-LICENSE.txt)。主题色沿用同一作者的 ShuaTi 旧版。旧站、旧账号和 Supabase 均不参与此项目的运行。
