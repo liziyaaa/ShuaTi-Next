@@ -27,7 +27,8 @@ app=/opt/shuati
 dir="$app/releases/$rev"
 if test -L "$app/current"; then
   grep -Fxq "SHUATI_HOST=$host" /etc/shuati/api.env
-  /usr/local/sbin/shuati-backup
+  # The previous release may still use the header-only verification pipeline.
+  bash deploy/backup.sh
 fi
 install -d -m0755 "$dir" /etc/shuati /var/www/shuati-acme
 git archive "$rev" | tar xf - -C "$dir"
