@@ -6,17 +6,16 @@
         protocols h1 h2
     }
 }
-:80 {
+(shuati_http) {
     handle /.well-known/acme-challenge/* {
         root * /var/www/shuati-acme
         file_server
     }
     handle {
-        redir https://{$SHUATI_HOST}{uri} 308
+        redir https://{args[0]}{uri} 308
     }
 }
-https://{$SHUATI_HOST} {
-    tls /etc/shuati/tls/fullchain.pem /etc/shuati/tls/privkey.pem
+(shuati_app) {
     encode zstd gzip
     header {
         X-Content-Type-Options nosniff
@@ -45,3 +44,14 @@ https://{$SHUATI_HOST} {
         file_server
     }
 }
+
+:80 {
+    import shuati_http {$SHUATI_HOST}
+}
+https://{$SHUATI_HOST} {
+    tls /etc/shuati/tls/fullchain.pem /etc/shuati/tls/privkey.pem
+    import shuati_app
+}
+
+# The installer enables a second HTTPS site only when the domain cert exists.
+import sites/*.caddy

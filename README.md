@@ -1,4 +1,4 @@
-# 我爱刷题 Pro · ShuaTi Next
+# 捞我 LAOWO · ShuaTi-Next
 
 面向校内自测的离线优先刷题应用。前端使用原生 ES Modules、IndexedDB 和 Service Worker，后端使用 Django、DRF 和 PostgreSQL。同域 HTTPS 提供前端、接口和后台。线上不加载 GitHub Pages、Supabase、CDN 或第三方统计脚本。
 
@@ -89,7 +89,7 @@ python tests/browser.py
 
 ## 部署与运行
 
-适用独立的 Ubuntu 22.04 x86_64 主机，使用固定公网 IPv4，开放网站 TCP 80 和 443。请先确认端口及系统服务名可用。所有步骤都在自己管理的主机执行。公网 IP 和密钥均由部署时传入或生成。自有域名需单独调整证书方案、访问地址和站点配置。
+适用独立的 Ubuntu 22.04 x86_64 主机，使用固定公网 IPv4，开放网站 TCP 80 和 443。请先确认端口及系统服务名可用。所有步骤都在自己管理的主机执行。公网 IP 和密钥均由部署时传入或生成。可在保留 IP 入口的同时启用一个域名。两者使用独立证书，指向同一后端。
 
 1. 安装 PostgreSQL、python3-venv、git、curl、cron、age 和 ca-certificates。将官方 Caddy 2.11 可执行文件安装到 /opt/shuati-caddy。在 /opt/shuati-acme 下建立独立虚拟环境，安装 Certbot 5.4 或更高兼容版本。
 2. 设置 HOST 为公网 IPv4。在空闲的 80 端口临时提供 /var/www/shuati-acme 目录。用 Certbot 申请短期 IP 证书，在终端核对并接受 CA 条款。
@@ -106,6 +106,20 @@ curl -fsS "https://$HOST/health/"
 
 首次安装后需由服务器管理员创建后台账号。后续部署保留原密钥、数据库和备份。服务端代理仅开放 80/443，Gunicorn 绑定回环地址 8050。证书每 6 小时检查一次，更新后重启 Web 服务。排错查看 `journalctl -u shuati -u shuati-web` 与 Certbot 日志。升级需审查新提交和迁移。回滚前先核对数据库是否向后兼容，可将 current 软链接切回保留的版本并重启两个服务。
 
+### 给已有 IP 站点增加域名
+
+先将 `HOST` 设置为原公网 IPv4，`DOMAIN` 设置为小写域名。核对域名控制台中的原记录，根域使用 `@` 的 A 记录指向该 IPv4。仅在没有其他站点冲突时添加，保留邮件等其他记录。确认无错误的 AAAA 记录且公开解析生效。原站 80 端口已提供证书验证目录。使用同一台主机和已核对的提交，在切换前检查备份成功。
+
+```bash
+shuati-backup
+/opt/shuati-acme/bin/certbot certonly --webroot -w /var/www/shuati-acme --cert-name "$DOMAIN" -d "$DOMAIN"
+bash deploy/install.sh "$HOST" "$DOMAIN"
+```
+
+安装脚本在切换前校验证书、Caddy 配置和 Django 设置，切换后分别检查两个入口的 `/health/`。后续只传 IP 会保留已启用的域名。需要回到单 IP 时显式传空的第二参数。域名保存在服务器的 `/etc/shuati/web.env`，由 Web、API 和续期脚本共用，现有账号密钥不变。
+
+两个地址不会互相强制跳转。切换地址后需重新登录，只有已同步的数据能随账号恢复。访客和未同步的本机数据仍在原地址。先导出完整备份，再在新地址的访客模式选择「恢复新版备份」。恢复会替换目标地址的访客资料，请先备份目标资料。请勿清除原站数据。
+
 ## 备份与试用边界
 
 每天按服务器时区 03:15 导出 PostgreSQL 并用 age 加密，在 /var/backups/shuati 保留约 14 日。可手动运行 `shuati-backup`。恢复演练请创建独立空库，使用下列命令，核对表结构、题库和账号。不要直接覆盖在线数据库。
@@ -116,4 +130,4 @@ age -d -i /etc/shuati/backup.key "$BACKUP" | runuser -u shuati -- pg_restore --e
 
 备份和密钥仍在同台服务器，需要另行安排可信的异地备份并分开保管密钥。平台已开放注册且未验证联系方式，管理后台应限制访问来源。现有单机容量未做全校规模验证。大题库和长时间历史记录会增加本地写入成本。正式推广前需完成真机安装、校园网络和集中同步验证，明确内容授权、个人信息处理、数据留存与删除、部署地域和适用的运营要求。
 
-导航栏使用 Framework7 9.4.0 的 iOS 玻璃样式子集，内置于 ios.css，许可见 [FRAMEWORK7-LICENSE.txt](frontend/FRAMEWORK7-LICENSE.txt)。图标使用 Lucide，许可见 [LUCIDE-LICENSE.txt](frontend/LUCIDE-LICENSE.txt)。主题色沿用同一作者的 ShuaTi 旧版。旧站、旧账号和 Supabase 均不参与此项目的运行。
+界面使用设计包中的捞我配色、六幅本地 WebP 插画、图标和 PWA 素材。`ios.css` 内置 Framework7 9.4.0 的 iOS 26 玻璃导航和分段控件样式，许可见 [FRAMEWORK7-LICENSE.txt](frontend/FRAMEWORK7-LICENSE.txt)。其他线性图标来自 Lucide，许可见 [LUCIDE-LICENSE.txt](frontend/LUCIDE-LICENSE.txt)。保留原有五种可选主题。旧站、旧账号和 Supabase 均不参与此项目的运行。

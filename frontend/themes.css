@@ -1,21 +1,24 @@
 :root {
   color-scheme: light;
   --app-max-width: 520px;
-  --bg: #f5f7fc;
+  /* 捞我浅色主题。品牌主操作与导航色分开，其他主题使用自己的强调色。 */
+  --bg: #f4f8fc;
   --surface: #ffffff;
-  --surface-soft: #eef4ff;
-  --text: #141722;
-  --muted: #667085;
-  --line: #dbe3ef;
-  --primary: #006ce5;
-  --primary-strong: #1d4ed8;
-  --primary-soft: #dbeafe;
-  --success: #16a34a;
-  --success-soft: #dcfce7;
-  --danger: #dc2626;
-  --danger-soft: #fee2e2;
-  --warning: #d97706;
-  --warning-soft: #fef3c7;
+  --surface-soft: #dff2ff;
+  --text: #182d46;
+  --muted: #586b80;
+  --line: #dfe8f1;
+  --primary: #1162c9;
+  --primary-strong: #084c9d;
+  --primary-soft: #e8f3ff;
+  --action: #ff852d;
+  --on-action: #301d0d;
+  --success: #117155;
+  --success-soft: #e1f7ea;
+  --danger: #ab3834;
+  --danger-soft: #ffece9;
+  --warning: #984b09;
+  --warning-soft: #fff0d8;
   --control-bg: #ffffff;
   --field-label: #344054;
   --row-line: rgba(15, 23, 42, 0.08);
@@ -23,12 +26,17 @@
   --code-text: #3730a3;
   --tabbar-bg: rgba(255, 255, 255, 0.94);
   --button-text: #ffffff;
-  --result-good-text: #14532d;
-  --result-bad-text: #7f1d1d;
+  --result-good-text: #117155;
+  --result-bad-text: #ab3834;
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   --radius: 8px;
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+:root[data-theme]:not([data-theme="default"]) {
+  --action: var(--primary);
+  --on-action: var(--button-text);
 }
 
 :root[data-theme="tokyonight"] {

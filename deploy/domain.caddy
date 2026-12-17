@@ -1,0 +1,7 @@
+http://{$SHUATI_DOMAIN} {
+    import shuati_http {$SHUATI_DOMAIN}
+}
+https://{$SHUATI_DOMAIN} {
+    tls /etc/shuati/tls/domain/fullchain.pem /etc/shuati/tls/domain/privkey.pem
+    import shuati_app
+}

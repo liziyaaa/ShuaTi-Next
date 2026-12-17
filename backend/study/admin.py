@@ -2,10 +2,10 @@ from django.contrib import admin
 
 from .models import Share
 
-admin.site.site_header = "我爱刷题 · 平台管理"
+admin.site.site_header = "捞我 · 平台管理"
 
 
-admin.site.site_title = "我爱刷题"
+admin.site.site_title = "捞我"
 admin.site.index_title = "平台管理"
 
 

@@ -61,6 +61,10 @@ def button(p, label):
 def visual(p, name):
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
     if os.getenv("SHOTS"):
+        p.evaluate("""async () => {
+            await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})));
+            await Promise.all(Array.from(document.images, img=>img.decode()))
+        }""")
         p.screenshot(
             path=os.path.join(os.environ["SHOTS"], name + ".png"), full_page=True
         )
@@ -72,7 +76,23 @@ with sync_playwright() as pw:
         args=["--no-sandbox"],
     )
     c, p = launch(browser)
+    expect(p).to_have_title("捞我 LAOWO")
+    expect(p.locator(".resume")).to_have_count(0)
     visual(p, "home")
+    button(p, "登录")
+    p.locator("[name=name]").fill("learner@example.edu")
+    button(p, "注册新账号")
+    expect(p.locator("[name=name]")).to_have_value("learner@example.edu")
+    button(p, "显示密码")
+    expect(p.locator("[name=password]")).to_have_attribute("type", "text")
+    button(p, "隐藏密码")
+    button(p, "先用访客模式")
+    button(p, "发现")
+    p.locator("#catalog").fill(uuid.uuid4().hex)
+    expect(p.locator("#shared")).to_contain_text("没找到这门课")
+    button(p, "清除搜索")
+    expect(p.locator("#catalog")).to_have_value("")
+    button(p, "题库")
     if os.getenv("ORIGINAL"):
         p.locator("#file").set_input_files(os.environ["ORIGINAL"])
         expect(p.locator("dialog")).to_contain_text("识别 0 题")
@@ -101,15 +121,25 @@ with sync_playwright() as pw:
     p = c.new_page()
     p.set_default_timeout(4000)
     p.goto(base)
+    expect(p.locator(".resume")).to_contain_text("2 / 3 题")
+    assert p.evaluate("""async () => {
+        await Promise.all(Array.from(document.images, img => img.decode()));
+        return (await Promise.all(["empty","focus","review","finish","hello","search"]
+              .map(name => caches.match("/duck-"+name+".webp")))).every(Boolean)
+    }""")
+    visual(p, "resume")
     button(p, "继续作答")
     expect(p.locator(".picked")).to_have_count(1)
     button(p, "提交答案")
     expect(p.locator("main")).to_contain_text("回答错误")
+    visual(p, "incorrect")
     button(p, "下一题")
     p.locator(".option").first.click()
     button(p, "完成练习")
     button(p, "查看结果")
     expect(p.locator("main")).to_contain_text("67%")
+    expect(p.locator(".score img")).to_have_attribute("src", "/duck-finish.webp")
+    visual(p, "result")
     button(p, "错题")
     p.locator("[data-go=master]").first.click()
     button(p, "已掌握")
@@ -123,9 +153,18 @@ with sync_playwright() as pw:
     button(p, "答题卡") if p.get_by_role("button", name="答题卡").count() else button(
         p, "1 / 3"
     )
+    expect(p.locator(".picker-summary")).to_contain_text("已答 0 / 3 题")
+    p.locator("[data-go=jump][data-id='1']").click()
+    p.locator(".option").first.click()
+    expect(p.locator(".feedback, .option.right")).to_have_count(0)
+    button(p, "2 / 3")
+    expect(p.locator(".picker-summary")).to_contain_text("已答 1 / 3 题")
+    expect(p.locator(".picker [aria-current]")).to_have_text("2")
     button(p, "提前交卷")
+    expect(p.locator("dialog")).to_contain_text("还有 2 题未完成")
     button(p, "确认交卷")
     expect(p.locator("main")).to_contain_text("0%")
+    expect(p.locator(".score img")).to_have_attribute("src", "/duck-review.webp")
     button(p, "我的")
     with p.expect_download() as dl:
         button(p, "导出完整备份")
@@ -239,6 +278,9 @@ with sync_playwright() as pw:
             )
         expect(p5.locator("#toast")).to_be_hidden(timeout=6000)
         visual(p5, "courses")
+        p5.locator("#filter").fill(uuid.uuid4().hex)
+        button(p5, "清除搜索")
+        expect(p5.locator("#filter")).to_have_value("")
         p5.locator("summary").first.click()
         visual(p5, "expanded")
         p5.locator("article [data-go=choose]").first.click()
@@ -254,6 +296,11 @@ with sync_playwright() as pw:
             expect(p5.locator(".feedback")).to_contain_text("回答正确")
         visual(p5, "answer")
         button(p5, "暂存退出")
+        expect(p5.locator(".resume")).to_be_visible()
+        p5.set_viewport_size(dict(width=430, height=900))
+        visual(p5, "continue")
+        p5.set_viewport_size(dict(width=1280, height=840))
+        visual(p5, "continue-desktop")
         c6, p6 = launch(browser, 1280)
         button(p6, "登录")
         p6.locator("[name=name]").fill(name)

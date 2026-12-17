@@ -34,8 +34,20 @@ const field = (label, name, value = "", attrs = "") =>
 const heading = (title, right = "") =>
   `<div class="row heading"><h1>${e(title)}</h1>${right}</div>`;
 const hint = (t) => `<p class="muted">${e(t)}</p>`;
-const empty = (t) =>
-  `<section class="empty">${i("book-open", 32)}${hint(t)}</section>`;
+const duck = (name, size = 144) =>
+  `<img class="duck" src="/duck-${name}.webp" width="${size}" height="${size}" alt="">`;
+const empty = (text, art = "empty", action = "") =>
+  `<section class="empty">${duck(art)}<h2>${e(text)}</h2>${action}</section>`;
+function segmented(items, value) {
+  return `<div class="segmented-strong seg">${items
+    .map(
+      ([id, label, action, aria]) =>
+        `<button type="button" class="button ${id === value ? "button-active" : ""}" aria-pressed="${id === value}" data-go="${action}" data-id="${id}" ${aria ? `aria-label="${aria}"` : ""}>${label}</button>`,
+    )
+    .join(
+      "",
+    )}<span class="segmented-highlight" aria-hidden="true"></span></div>`;
+}
 const submit = (t) =>
   `<button class="primary full" type="submit">${t}</button>`;
 const time = (t) =>
@@ -62,7 +74,8 @@ function error(ex) {
       : ex.message || "操作失败",
   );
 }
-function modal(title, text, handler) {
+function modal(title, text, handler, kind = "") {
+  dlg.className = kind;
   document.body.append($("#toast"));
   dlg.innerHTML = `<div class="row"><h2 id="dialogtitle">${e(title)}</h2>${ico("close", "x", "关闭")}</div><form>${text}</form>`;
   dlg.querySelector("form").onsubmit = async (ev) => {
@@ -86,11 +99,15 @@ dlg.onclose = () => {
   if (el) document.body.append(el);
 };
 const close = () => dlg.close();
-const ask = (title, body, action, fn) =>
-  modal(title, hint(body) + submit(action), async () => {
-    await fn();
-    close();
-  });
+const ask = (title, body, action, fn, art = "") =>
+  modal(
+    title,
+    (art ? duck(art, 120) : "") + hint(body) + submit(action),
+    async () => {
+      await fn();
+      close();
+    },
+  );
 const nav = [
   ["home", "题库", "library-big"],
   ["train", "刷题", "book-open"],
@@ -107,7 +124,7 @@ let page = "home",
   status = "",
   onlineReady = false;
 let group = "wrong",
-  catalog = [],
+  catalog = null,
   archives = false,
   search = "",
   current = "",
@@ -147,6 +164,8 @@ function go(next) {
   page = next;
   search = "";
   archives = false;
+  clearTimeout(catalogTimer);
+  catalog = null;
   render();
   window.scrollTo(0, 0);
   if (page === "discover") listCatalog();
@@ -191,23 +210,39 @@ const progress = (percent) =>
 function resumeCard() {
   const r = state.run;
   if (!r) return "";
-  return `<button class="resume" data-go="resume" aria-label="继续作答">
-   <span><small>${r.exam ? "继续考试" : "继续练习"}</small>
-   <strong>${e([r.data.course, r.data.chapter].filter(Boolean).join(" · "))}</strong>
-   <span class="row">${progress((100 * (r.index + 1)) / r.data.questions.length)}${r.index + 1} / ${r.data.questions.length}</span></span>
-   <span class="play">${i("play", 23)}</span></button>`;
+  const detail = [
+    r.data.chapter,
+    `${r.index + 1} / ${r.data.questions.length} 题`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `<button class="resume sky" data-go="resume" aria-label="继续作答">
+    <span class="resume-copy"><small>${r.exam ? "上次考到这里" : "上次练到这里"}</small>
+    <strong>${e(r.data.course)}</strong><span>${e(detail)}</span>
+    <span class="primary">${r.exam ? "继续考试" : "继续练习"} ${i("arrow-right", 18)}</span></span>
+    ${duck("focus", 176)}</button>`;
 }
 const templateLink =
-  '<a class="template" href="/template.xlsx" download="我爱刷题-导入模板.xlsx">' +
+  '<a class="template" href="/template.xlsx" download="捞我-导入模板.xlsx">' +
   i("file-spreadsheet", 18) +
   "下载 Excel 模板</a>";
 function welcome(title = "我的题库") {
-  return `<section class="welcome">
-    <div class="folder-art" aria-hidden="true"><div class="folder-back"></div><div class="paper under"></div><div class="paper">${i("check", 24)}<span></span></div><div class="folder-front">${i("book-open", 53)}</div><div class="pencil"></div></div>
-    <h1>${title}</h1>
+  return (
+    heading(title) +
+    `<section class="welcome">
+    ${duck("empty", 198)}
+    <h2>题库还空着呢</h2>
     <div class="welcome-actions">${btn("pick", "导入题库", "primary", "plus")}${btn("code", "输入题库码", "soft", "layout-grid")}</div>
     ${templateLink}
-  </section>`;
+  </section>`
+  );
+}
+function progressRing(done, total) {
+  if (!done || !total) return "";
+  const pct = (100 * done) / total;
+  const label =
+    pct < 1 ? "<1%" : pct > 99 && done < total ? ">99%" : Math.round(pct) + "%";
+  return `<span class="ring" title="已练 ${done} / ${total} 题" style="--pct:${pct}%">${e(label)}</span>`;
 }
 function bankCard(b) {
   const st = stats(b);
@@ -215,7 +250,7 @@ function bankCard(b) {
      <span class="book-icon">${i("book-text", 22)}</span>
      <span class="bank-title"><strong>${e(b.chapter || b.course)}</strong>
      <small>${st.done ? "已练 " + st.done + " / " : ""}${st.total} 题${b.version ? " · v" + e(b.version) : ""}</small></span>
-     ${st.done ? `<span class="ring" style="--pct:${st.pct}%">${st.pct}%</span>` : ""}
+     ${progressRing(st.done, st.total)}
      ${b.archive ? "取消归档" : i("chevron-right", 18)}</button>
      ${ico("menu", "ellipsis", "管理题库", b.id)}</article>`;
 }
@@ -247,7 +282,10 @@ function courseList(list, term = "") {
     if (!courses.has(b.course)) courses.set(b.course, []);
     courses.get(b.course).push(b);
   }
-  if (!courses.size) return empty(term ? "没有匹配的题库" : "暂无题库");
+  if (!courses.size)
+    return term
+      ? empty("没有匹配的题库", "search", btn("clearFilter", "清除搜索"))
+      : empty("暂无题库");
   return [...courses]
     .map(([title, items], k) => {
       const counts = items.map(stats);
@@ -255,11 +293,11 @@ function courseList(list, term = "") {
       const total = counts.reduce((a, x) => a + x.total, 0);
       return `<details class="course c${k % 4}" ${term || courses.size === 1 ? "open" : ""}>
       <summary>
-        <span class="book">${i(["book-open", "layers-3", "graduation-cap", "book-marked"][k % 4], 24)}</span>
+        <span class="book">${i(["wave", "book-open", "layout-grid", "book-marked"][k % 4], 24)}</span>
         <span class="bank-title"><strong>${e(title)}</strong>
         <small>${items.length} 个章节 · ${total} 题</small></span>
-        ${done ? `<span class="ring" style="--pct:${Math.round((100 * done) / total)}%">${Math.round((100 * done) / total)}%</span>` : ""}
-        ${i("chevron-down", 19)}
+        ${progressRing(done, total)}
+        ${i("chevron-right", 19)}
       </summary>
       <div>${items
         .sort((a, b) => orderOf(a) - orderOf(b))
@@ -270,8 +308,10 @@ function courseList(list, term = "") {
     .join("");
 }
 function collection(list) {
-  return `<div class="search">${i("search", 18)}<input id="filter" type="search" placeholder="搜索课程、章节或标签" aria-label="搜索题库"></div>
-     <div id="cards">${courseList(list)}</div>`;
+  return `<div class="collection"><div class="row"><h2>${page === "train" ? "按章节练习" : archives ? "归档课程" : "我的课程"}</h2>
+     ${page === "home" && !archives ? btn("code", "输入题库码", "text") : ""}</div>
+     <div class="search">${i("search", 18)}<input id="filter" type="search" placeholder="搜索课程、章节或标签" aria-label="搜索题库"></div>
+     </div><div id="cards">${courseList(list)}</div>`;
 }
 function home() {
   if (!banks.length && !state.run) return welcome();
@@ -279,7 +319,7 @@ function home() {
   return (
     heading(
       archives ? "已归档" : "我的题库",
-      `<div class="actions">${archives ? btn("archives", "返回", "soft", "chevron-left") : ico("more", "ellipsis", "题库操作") + btn("pick", "导入", "primary", "plus")}</div>`,
+      `<div class="actions">${archives ? btn("archives", "返回", "soft", "chevron-left") : ico("more", "ellipsis", "题库操作") + btn("pick", "导入", state.run ? "soft accent" : "primary", "plus")}</div>`,
     ) +
     (archives ? "" : resumeCard()) +
     collection(list)
@@ -293,6 +333,11 @@ function more() {
       templateLink,
   );
 }
+function choices(name, label, items, selected) {
+  return `<fieldset><legend>${label}</legend><div class="choices ${name}">
+  ${items.map(([value, text]) => `<label><input type="radio" name="${name}" value="${value}" ${selected === value ? "checked" : ""}><span>${text}</span></label>`).join("")}
+  </div></fieldset>`;
+}
 function choose(b, mode = "顺序", exam = false) {
   if (!b) return toast("请先选择题库");
   current = b.id;
@@ -300,9 +345,23 @@ function choose(b, mode = "顺序", exam = false) {
   modal(
     "练习设置",
     `<h3>${e(b.course)}</h3>${hint([b.chapter, b.questions.length + " 题"].filter(Boolean).join(" · "))}
- <label>练习范围<select name="mode">${modes.map((m) => `<option ${m === mode ? "selected" : ""}>${m}</option>`).join("")}</select></label>
- <label>答题方式<select name="method"><option value="instant">即时反馈</option><option value="submit">手动提交</option><option value="exam" ${exam ? "selected" : ""}>模拟考试 · 交卷后评分</option></select></label>
- ${field("题量上限", "limit", b.questions.length, 'type="number" min="1" max="' + b.questions.length + '" required')}
+ ${choices(
+   "mode",
+   "练习范围",
+   modes.map((m) => [m, m]),
+   mode,
+ )}
+ ${choices(
+   "method",
+   "答题方式",
+   [
+     ["instant", "即时反馈"],
+     ["submit", "手动提交"],
+     ["exam", "模拟考试"],
+   ],
+   exam ? "exam" : "instant",
+ )}
+  ${field("题量上限", "limit", b.questions.length, 'type="number" min="1" max="' + b.questions.length + '" required')}
  ${state.run ? '<label class="inline"><input type="checkbox" required>替换未完成的练习（已提交的记录保留）</label>' : ""}${submit("开始作答")}`,
     (d) => start(b, d),
   );
@@ -346,7 +405,7 @@ async function start(
 function train() {
   if (!active().length && !state.run && !history.length) return welcome("刷题");
   return (
-    heading("刷题", ico("exams", "history", "考试记录")) +
+    heading("刷题", btn("exams", "考试记录", "soft accent", "history")) +
     resumeCard() +
     `<div class="tools">${btn("train", "模拟考试", "soft examlink", "timer")}${btn("review", "错题重练", "soft", "rotate-ccw")}</div>` +
     (active().length
@@ -369,14 +428,15 @@ function review() {
     }))
     .filter((b) => b.questions.length);
   return (
-    heading("复习") +
-    `<div class="seg">${[
-      ["wrong", "错题"],
-      ["star", "收藏"],
-      ["master", "已掌握"],
-    ]
-      .map(([v, t]) => btn("group", t, group === v ? "active" : "", "", v))
-      .join("")}</div>` +
+    heading("错题本") +
+    segmented(
+      [
+        ["wrong", "错题", "group"],
+        ["star", "收藏", "group"],
+        ["master", "已掌握", "group"],
+      ],
+      group,
+    ) +
     (list
       .map(
         (b) =>
@@ -386,6 +446,8 @@ function review() {
       empty(
         "暂时没有" +
           { star: "收藏题", wrong: "错题", master: "已掌握的题目" }[group],
+        "empty",
+        btn("train", "去刷题", "primary"),
       ))
   );
 }
@@ -395,17 +457,17 @@ function explain(q, pick) {
   const format = (a) =>
     a.map((x) => (q.type === "judge" ? q.options[x] : x)).join("、") ||
     "未作答";
-  return `<div class="feedback ${self ? "" : good ? "good" : "bad"}"><b>${i(good || self ? "circle-check" : "circle-alert", 19)}${self ? "请对照参考答案自评" : good ? "回答正确" : "回答错误"}</b><p>你的答案　${e(format(pick))}</p><p>参考答案　${e(format(q.answer))}</p>${q.analysis ? "<hr>解析　" + e(q.analysis) : ""}</div>`;
+  return `<div role="status" class="feedback ${self ? "" : good ? "good" : "bad"}">${good ? "" : duck("review", 64)}<b>${i(good || self ? "circle-check" : "circle-alert", 19)}${self ? "请对照参考答案自评" : good ? "回答正确" : "回答错误"}</b><p>你的答案　${e(format(pick))}</p><p>参考答案　${e(format(q.answer))}</p>${q.analysis ? "<hr>解析　" + e(q.analysis) : ""}</div>`;
 }
 function practice() {
   const r = state.run,
     n = r.index,
     q = r.data.questions[n],
-    sent = r.sent[n],
+    sent = !r.exam && r.sent[n],
     pick = r.picks[n],
     len = r.data.questions.length;
   let star = get(r.bank)?.progress[q.id]?.star;
-  return `<div class="reader"><div class="row">${ico("home", "chevron-left", "暂存退出")}<b>${r.exam ? "模拟考试" : e(r.mode) + "练习"}</b>${btn("picker", n + 1 + " / " + len, "soft", "layout-grid")}</div>${progress((100 * (n + 1)) / len)}
+  return `<div class="reader"><div class="row reader-top">${ico("home", "chevron-left", "暂存退出")}<b>${r.exam ? "模拟考试" : e(r.mode) + "练习"}</b>${btn("picker", n + 1 + " / " + len, "soft", "layout-grid")}</div>${progress((100 * (n + 1)) / len)}
  <section class="card question"><div class="row"><small class="tag">${types[q.type]}题</small>${btn("star", star ? "已收藏" : "收藏", star ? "gold" : "text", "star")}</div>
  <h2>${e(q.stem.replace(/^【(?:单选|多选|判断)题】/, ""))}</h2>
  ${
@@ -419,11 +481,11 @@ function practice() {
      : Object.entries(q.options)
          .map(
            ([k, t]) =>
-             `<button class="option ${pick.includes(k) ? "picked" : ""} ${sent && q.answer.includes(k) ? "right" : ""}" data-go="opt" data-id="${k}" ${sent ? "disabled" : ""}><b>${k}</b><span>${e(t)}</span>${pick.includes(k) ? i("check") : ""}</button>`,
+             `<button class="option ${pick.includes(k) ? "picked" : ""} ${sent && q.answer.includes(k) ? "right" : ""}" data-go="opt" aria-pressed="${pick.includes(k)}" data-id="${k}" ${sent ? "disabled" : ""}><b>${k}</b><span>${e(t)}</span>${sent ? (q.answer.includes(k) ? i("check") : pick.includes(k) ? i("x") : "") : pick.includes(k) ? i("check") : ""}</button>`,
          )
          .join("")
  }
- ${sent ? explain(q, pick) : ""}</section>
+ </section>${sent ? explain(q, pick) : r.exam ? `<p class="exam-note">${i("timer")}交卷后统一评分</p>` : ""}
  <div class="controls">${n ? btn("prev", "上一题", "soft", "chevron-left") : btn("picker", "答题卡", "soft", "layout-grid")}${!sent && !r.exam ? btn("submit", "提交答案", "primary") : n + 1 === len ? btn("finish", r.exam ? "交卷" : "完成练习", "primary") : btn("next", "下一题", "primary", "chevron-right")}</div></div>`;
 }
 let draft;
@@ -469,9 +531,7 @@ async function record(action, value) {
   if (action === "next") r.index++;
   if (action === "prev") r.index--;
   if (action === "finish") {
-    const missing = r.picks.filter((p, j) =>
-      r.exam ? !p.some((x) => x.trim()) : !r.sent[j],
-    ).length;
+    const missing = r.picks.filter((_, j) => !answered(r, j)).length;
     return ask(
       r.exam ? "交卷确认" : "结束练习",
       missing
@@ -496,6 +556,7 @@ async function record(action, value) {
         render();
         scrollTo(0, 0);
       },
+      missing ? "search" : "",
     );
   }
   await append(events, r);
@@ -503,11 +564,20 @@ async function record(action, value) {
   render();
   if (n !== r.index) scrollTo(0, 0);
 }
+function answered(r, j) {
+  return r.exam ? r.picks[j].some((x) => x.trim()) : r.sent[j];
+}
 function picker() {
   const r = state.run;
   modal(
     "答题卡",
-    `<div class="picker">${r.data.questions.map((q, j) => btn("jump", j + 1, (r.exam ? r.picks[j].some(Boolean) : r.sent[j]) ? "primary" : "soft", "", j)).join("")}</div>` +
+    `<div class="row picker-summary"><h3>作答进度</h3><span>已答 ${r.picks.filter((_, j) => answered(r, j)).length} / ${r.picks.length} 题</span></div>
+    <div class="picker">${r.data.questions
+      .map(
+        (_, j) =>
+          `<button type="button" data-go="jump" data-id="${j}" class="${answered(r, j) ? "answered" : ""}" ${r.index === j ? 'aria-current="step"' : ""} aria-label="第 ${j + 1} 题，${answered(r, j) ? "已答" : "未答"}">${j + 1}</button>`,
+      )
+      .join("")}</div>` +
       (r.exam ? btn("finish", "提前交卷", "primary full") : ""),
   );
 }
@@ -524,7 +594,14 @@ function result() {
   const r = lastRun,
     [right, total, pct] = score(r),
     q = r.data.questions[reviewAt];
-  return `<div class="reader">${heading(r.exam ? "考试结果" : "练习结果", btn("home", "返回题库"))}<section class="card"><h2>${e(r.data.course)}</h2><h1>${total ? pct + "%" : "—"}</h1>${hint("答对 " + right + " / " + total + " 道计分题")}${progress(pct)}</section>
+  const missing = r.picks.filter((_, j) => !answered(r, j)).length;
+  const art =
+    total && pct >= 60 && missing * 4 < r.picks.length ? "finish" : "review";
+  const context = [r.data.course, r.data.chapter].filter(Boolean).join(" · ");
+  return `<div class="reader">${heading(r.exam ? "考试结果" : "练习结果", btn("home", "返回题库", "text"))}
+  <section class="card score">${duck(art, 156)}<h2>${r.exam ? "已交卷" : missing ? "练习已结束" : "这组刷完啦！"}</h2>
+  ${hint(context)}<strong>${total ? pct + "%" : "—"}</strong>
+  ${hint("答对 " + right + " / " + total + " 道计分题" + (missing ? " · " + missing + " 题未" + (r.exam ? "作答" : "提交") : ""))}${progress(pct)}</section>
  <div class="row">${ico("backq", "chevron-left", "上一题")}<b>回顾第 ${reviewAt + 1} / ${r.data.questions.length} 题</b>${ico("forthq", "chevron-right", "下一题")}</div><section class="card"><h3>${e(q.stem)}</h3>${Object.entries(
    q.options,
  )
@@ -565,7 +642,8 @@ async function preview(file) {
   const preserve = groups[0].legacy && !banks.length;
   modal(
     "导入预览",
-    hint(summary) +
+    `<div class="import-summary">${i("file-text", 24)}<div><strong>${e(file.name)}</strong>${hint(summary)}</div></div>` +
+      (!user ? hint("访客题库仅保存在本机") : "") +
       (duplicates
         ? `<label class="inline"><input type="checkbox" name="dup" ${preserve ? "checked" : ""}>保留重复题</label>`
         : "") +
@@ -737,52 +815,59 @@ function editq(b, j) {
 }
 function discover() {
   return (
-    heading("发现", btn("code", "题库码", "primary", "layout-grid")) +
-    `<input type="search" id="catalog" aria-label="搜索公开课程" placeholder="搜索已公开的课程" value="${e(search)}">
- <div id="shared" class="card menu">${catalogList()}</div>`
+    heading("发现", btn("code", "题库码", "soft accent", "layout-grid")) +
+    `<div class="search">${i("search", 18)}<input type="search" id="catalog" aria-label="搜索公开课程" placeholder="搜索公开课程" value="${e(search)}"></div>
+ <h2>共享题库</h2><div id="shared" aria-live="polite">${catalogList()}</div>`
   );
 }
 function catalogList() {
-  return catalog.length
-    ? catalog
-        .map((x) =>
-          btn(
-            "fetch",
-            x.course + " · v" + x.version,
-            "line",
-            "download",
-            x.code,
-          ),
-        )
-        .join("")
-    : empty("暂无公开题库");
+  if (catalog === null) return empty("正在加载题库…", "hello");
+  if (catalog === false)
+    return empty(
+      "暂时无法连接",
+      "search",
+      btn("home", "继续本机练习", "primary") +
+        btn("discover", "重新连接", "text"),
+    );
+  if (!catalog.length)
+    return search
+      ? empty("没找到这门课", "search", btn("discover", "清除搜索", "primary"))
+      : empty("暂无公开题库", "search", btn("code", "输入题库码", "primary"));
+  return catalog
+    .map(
+      (x, j) =>
+        `<button class="card shared-item c${j % 3}" data-go="fetch" data-id="${e(x.code)}">
+    <span class="book">${i(["wave", "book-open", "layout-grid"][j % 3], 24)}</span>
+    <span class="bank-title"><strong>${e(x.course)}</strong><small>版本 ${e(x.version)}</small></span>
+    ${i("chevron-right", 18)}</button>`,
+    )
+    .join("");
 }
-let catalogTimer;
+let catalogTimer,
+  catalogRequest = 0;
 async function listCatalog() {
-  try {
-    const term = search,
-      results = await call("share?search=" + encodeURIComponent(term));
-    if (term === search) {
-      catalog = results;
-      if ($("#shared")) $("#shared").innerHTML = catalogList();
-    }
-  } catch {
-    if ($("#shared"))
-      $("#shared").innerHTML = hint(
-        "暂时无法访问共享题库，可继续使用本机题库。",
-      );
+  const term = search,
+    request = ++catalogRequest;
+  const results = await call("share?search=" + encodeURIComponent(term)).catch(
+    () => false,
+  );
+  if (request === catalogRequest && page === "discover" && term === search) {
+    catalog = results;
+    $("#shared").innerHTML = catalogList();
   }
 }
 const url = (code) => location.origin + "/#share=" + code;
 function code() {
   modal(
     "输入题库码",
-    field(
-      "题库码或分享链接",
-      "code",
-      "",
-      'placeholder="粘贴同学发来的链接" required',
-    ) + submit("预览题库"),
+    duck("search", 116) +
+      field(
+        "题库码或分享链接",
+        "code",
+        "",
+        'placeholder="粘贴同学发来的链接" required',
+      ) +
+      submit("预览题库"),
     (d) => download(d.code.trim().split("#share=").pop().toUpperCase()),
   );
 }
@@ -800,7 +885,12 @@ async function download(code) {
   const same = b && version <= b.version;
   modal(
     data.course,
-    hint(data.chapter + " · " + data.questions.length + " 题 · v" + version) +
+    duck("hello", 112) +
+      hint(
+        [data.chapter, data.questions.length + " 题", "v" + version]
+          .filter(Boolean)
+          .join(" · "),
+      ) +
       hint(
         same
           ? "当前已是最新版本"
@@ -860,10 +950,10 @@ function me() {
   ];
   return (
     heading("我的") +
-    `<section class="card"><div class="row"><h2>${e(user || "本机访客")}</h2>${user ? btn("logout", "退出", "soft", "log-out") : btn("login", "登录 / 注册", "primary")}</div>
+    `<section class="card profile"><div class="row">${duck("hello", 68)}<div><h2>${e(user || "本机访客")}</h2>${user ? "" : "<small>记录保存在本机</small>"}</div>${user ? btn("logout", "退出", "soft", "log-out") : btn("login", "登录 / 注册", "soft accent")}</div>
  ${user && (pending() || status.startsWith("同步失败") || status.startsWith("请重新")) ? hint(pending() && !status.startsWith("同步失败") ? pending() + " 项待同步" : status) : ""}
   <div class="stats">${tiles.map(([k, v]) => `<div><b>${v}</b><small>${k}</small></div>`).join("")}</div></section>
- <section class="card menu">${[
+ <h2>学习与数据</h2><section class="card menu">${[
    ...(user
      ? [
          ["sync", "同步与本机题库", "refresh-cw"],
@@ -875,7 +965,7 @@ function me() {
    ["restore", "恢复新版备份", "upload"],
    ["theme", "界面主题", "moon"],
    ["install", "添加到桌面", "smartphone"],
-   ["version", "检查更新", "refresh-cw"],
+   ["version", "检查更新", "cloud-check"],
  ]
    .map(([a, t, n]) => btn(a, t, "line", n))
    .join(
@@ -887,44 +977,33 @@ function auth(signup = false, password = false) {
   const label = password ? "修改密码" : signup ? "注册" : "登录";
   const name = $("dialog[open] input[name=name]")?.value || "";
   const passField = (title, key, current = false) =>
-    field(
-      title,
-      key,
-      "",
-      `type="password" required maxlength="128" autocomplete="${current ? "current" : "new"}-password" ${current ? "" : 'minlength="8" placeholder="至少 8 位，不能全是数字"'}`,
-    );
+    `<div class="credential">${i("lock")}
+    <input type="password" name="${key}" aria-label="${title}" placeholder="${title}${!current && key === "password" ? "（8 位起，不能纯数字）" : ""}" autocomplete="${current ? "current" : "new"}-password" maxlength="128" ${current ? "" : 'minlength="8"'} required>
+    ${ico("reveal", "eye", "显示" + title, key)}</div>`;
   modal(
     label,
     (password
       ? passField("原密码", "old", true)
-      : field(
-          "邮箱或手机号",
-          "name",
-          name,
-          'autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="150" required',
-        )) +
+      : `<div class="sky greeting">${duck("hello", 154)}</div>
+      <div class="sign-title"><strong>捞我</strong>${hint("期末有人捞，考试不用愁。")}</div>
+      ${segmented(
+        [
+          ["login", "登录", "login", "切换到登录"],
+          ["register", "注册", "register", "注册新账号"],
+        ],
+        signup ? "register" : "login",
+      )}
+      <div class="credential">${i("user-round")}<input name="name" aria-label="邮箱或手机号" placeholder="${signup ? "邮箱或中国大陆手机号" : "邮箱、手机号或旧用户名"}" value="${e(name)}" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="150" required></div>`) +
       passField(
         password ? "新密码" : "密码",
         "password",
         !signup && !password,
       ) +
-      (signup || password
-        ? field(
-            "确认密码",
-            "again",
-            "",
-            'type="password" autocomplete="new-password" required maxlength="128"',
-          )
-        : "") +
+      (signup || password ? passField("确认密码", "again") : "") +
       '<div id="sign-error" class="warn" role="alert"></div>' +
+      (signup ? hint("请核对账号，暂不支持自助找回密码。") : "") +
       submit(signup ? "创建账号" : label) +
-      (password
-        ? ""
-        : btn(
-            signup ? "login" : "register",
-            signup ? "已有账号，登录" : "注册新账号",
-            "text full",
-          )),
+      (password ? "" : btn("close", "先用访客模式", "soft full")),
     async (d, form) => {
       const error = form.querySelector("#sign-error");
       error.textContent = "";
@@ -953,6 +1032,7 @@ function auth(signup = false, password = false) {
         action.disabled = false;
       }
     },
+    password ? "" : "sign-sheet",
   );
 }
 async function sign(op, d = {}) {
@@ -1163,7 +1243,7 @@ function install() {
 let busy = false;
 async function click(ev) {
   const target = ev.target.closest("[data-go]");
-  if (!target || busy) return;
+  if (!target || busy || target.classList.contains("button-active")) return;
   const { go: a, id = "" } = target.dataset,
     b = get(id || current),
     [bid, qid] = id.split(":");
@@ -1188,6 +1268,21 @@ async function click(ev) {
   const actions = {
     close,
     picker,
+    clearFilter: () => {
+      const input = $("#filter");
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    },
+    reveal: () => {
+      const input = target.previousElementSibling;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      const label = (show ? "隐藏" : "显示") + input.getAttribute("aria-label");
+      target.setAttribute("aria-label", label);
+      target.title = label;
+      target.setAttribute("aria-pressed", String(show));
+    },
     menu: () => menu(b),
     edit: () => edit(b),
     questions: () => questions(b),
@@ -1334,6 +1429,8 @@ document.addEventListener("input", (ev) => {
   }
   if (el.id === "catalog") {
     search = el.value;
+    catalog = null;
+    $("#shared").innerHTML = catalogList();
     clearTimeout(catalogTimer);
     catalogTimer = setTimeout(listCatalog, 400);
   }
@@ -1355,6 +1452,7 @@ for (const id of ["file", "restore"])
           await save((s) => Object.assign(s, backup));
           go("home");
         },
+        "review",
       );
     } catch (ex) {
       error(ex);

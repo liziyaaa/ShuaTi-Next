@@ -64,3 +64,80 @@
 .ios .tab-link-highlight-pressed::after {
   scale: 1.4;
 }
+
+/* Framework7 9.4.0 · segmented strong / iOS */
+.segmented-strong,
+.ios .segmented-strong-ios,
+.md .segmented-strong-md {
+  --f7-button-bg-color: transparent;
+  --f7-button-hover-bg-color: var(--f7-segmented-strong-button-hover-bg-color);
+  --f7-button-text-color: var(--f7-segmented-strong-button-text-color);
+  --f7-button-font-weight: var(--f7-segmented-strong-button-font-weight);
+  --f7-button-text-transform: var(--f7-segmented-strong-button-text-transform);
+  --f7-button-pressed-bg-color: var(--f7-segmented-strong-button-pressed-bg-color);
+  position: relative;
+  background: var(--f7-segmented-strong-bg-color);
+  border-radius: calc(var(--f7-button-border-radius) + 2px);
+  box-shadow: none;
+  padding: var(--f7-segmented-strong-padding);
+  overflow: hidden;
+}
+.segmented-strong .button,
+.ios .segmented-strong-ios .button,
+.md .segmented-strong-md .button {
+  z-index: 1;
+  transform: translate3d(0, 0, 0);
+}
+.segmented-strong .button,
+.ios .segmented-strong-ios .button,
+.md .segmented-strong-md .button,
+.segmented-strong .button:first-child,
+.ios .segmented-strong-ios .button:first-child,
+.md .segmented-strong-md .button:first-child,
+.segmented-strong .button:last-child,
+.ios .segmented-strong-ios .button:last-child,
+.md .segmented-strong-md .button:last-child {
+  border-radius: var(--f7-button-border-radius);
+}
+.segmented-strong .button + .button,
+.ios .segmented-strong-ios .button + .button,
+.md .segmented-strong-md .button + .button {
+  margin-left: var(--f7-segmented-strong-between-buttons);
+}
+.segmented-strong .button.button-active,
+.ios .segmented-strong-ios .button.button-active,
+.md .segmented-strong-md .button.button-active,
+.segmented-strong .button.tab-link-active,
+.ios .segmented-strong-ios .button.tab-link-active,
+.md .segmented-strong-md .button.tab-link-active {
+  --f7-button-hover-bg-color: transparent;
+  --f7-button-bg-color: transparent;
+  --f7-button-text-color: var(--f7-segmented-strong-button-active-text-color);
+  --f7-button-font-weight: var(--f7-segmented-strong-button-active-font-weight);
+}
+.segmented-strong .segmented-highlight,
+.ios .segmented-strong-ios .segmented-highlight,
+.md .segmented-strong-md .segmented-highlight {
+  --f7-segmented-highlight-num: 1;
+  --f7-segmented-highlight-active: 0;
+  --f7-segmented-highlight-padding: calc(var(--f7-segmented-strong-padding) * 2);
+  --f7-segmented-highlight-between: var(--f7-segmented-strong-between-buttons);
+  --f7-segmented-highlight-width: calc((100% - var(--f7-segmented-highlight-padding) - var(--f7-segmented-highlight-between) * (var(--f7-segmented-highlight-num) - 1)) / var(--f7-segmented-highlight-num));
+  position: absolute;
+  background-color: var(--f7-segmented-strong-button-active-bg-color);
+  border-radius: var(--f7-button-border-radius);
+  box-shadow: var(--f7-segmented-strong-button-active-box-shadow);
+  left: var(--f7-segmented-strong-padding);
+  top: var(--f7-segmented-strong-padding);
+  height: calc(100% - var(--f7-segmented-strong-padding) * 2);
+  width: var(--f7-segmented-highlight-width);
+  z-index: 0;
+  transform: translateX(calc(var(--f7-segmented-highlight-active) * 100% + var(--f7-segmented-highlight-active) * var(--f7-segmented-highlight-between)));
+  transition: 200ms;
+}
+.button:nth-child(2) ~ .segmented-highlight {
+  --f7-segmented-highlight-num: 2;
+}
+.button:nth-child(3) ~ .segmented-highlight {
+  --f7-segmented-highlight-num: 3;
+}
