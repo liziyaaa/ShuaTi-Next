@@ -297,6 +297,9 @@ with sync_playwright() as pw:
             visual(p8, "admin-stats")
             p8.set_viewport_size(dict(width=375, height=810))
             visual(p8, "admin-mobile")
-            print("Staff dashboard and learner stats match OK")
+            button(p8, "退出管理")
+            p8.goto(base + "admin/overview/")
+            expect(p8.locator("h1")).to_have_text("管理登录")
+            print("Staff dashboard, learner stats and logout OK")
     assert not errors, errors
     browser.close()
