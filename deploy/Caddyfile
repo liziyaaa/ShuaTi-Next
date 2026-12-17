@@ -1,0 +1,47 @@
+{
+    admin off
+    auto_https off
+    default_sni {$SHUATI_HOST}
+    servers {
+        protocols h1 h2
+    }
+}
+:80 {
+    handle /.well-known/acme-challenge/* {
+        root * /var/www/shuati-acme
+        file_server
+    }
+    handle {
+        redir https://{$SHUATI_HOST}{uri} 308
+    }
+}
+https://{$SHUATI_HOST} {
+    tls /etc/shuati/tls/fullchain.pem /etc/shuati/tls/privkey.pem
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+        Strict-Transport-Security "max-age=3600"
+        -Server
+    }
+    @dynamic path /api/* /admin /admin/* /health/*
+    handle @dynamic {
+        request_body {
+            max_size 6MB
+        }
+        reverse_proxy 127.0.0.1:8050 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+    handle_path /static/* {
+        root * /opt/shuati/current/backend/staticfiles
+        file_server
+    }
+    handle {
+        header Cache-Control "no-cache"
+        header Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'"
+        root * /opt/shuati/current/frontend
+        file_server
+    }
+}

@@ -1,0 +1,174 @@
+:root {
+  color-scheme: light;
+  --app-max-width: 520px;
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --surface-soft: #eef4ff;
+  --text: #111827;
+  --muted: #667085;
+  --line: #dbe3ef;
+  --primary: #2563eb;
+  --primary-strong: #1d4ed8;
+  --primary-soft: #dbeafe;
+  --success: #16a34a;
+  --success-soft: #dcfce7;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+  --warning: #d97706;
+  --warning-soft: #fef3c7;
+  --control-bg: #ffffff;
+  --field-label: #344054;
+  --row-line: rgba(15, 23, 42, 0.08);
+  --code-bg: #eef2ff;
+  --code-text: #3730a3;
+  --tabbar-bg: rgba(255, 255, 255, 0.94);
+  --button-text: #ffffff;
+  --result-good-text: #14532d;
+  --result-bad-text: #7f1d1d;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --radius: 8px;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+:root[data-theme="tokyonight"] {
+  color-scheme: dark;
+  --bg: #1a1b26;
+  --surface: #24283b;
+  --surface-soft: #292e42;
+  --text: #c0caf5;
+  --muted: #9aa5ce;
+  --line: #3b4261;
+  --primary: #7aa2f7;
+  --primary-strong: #bb9af7;
+  --primary-soft: #2f3549;
+  --success: #9ece6a;
+  --success-soft: #253a2f;
+  --danger: #f7768e;
+  --danger-soft: #3b2530;
+  --warning: #e0af68;
+  --warning-soft: #3a3023;
+  --control-bg: #1f2335;
+  --field-label: #c0caf5;
+  --row-line: rgba(192, 202, 245, 0.12);
+  --code-bg: #292e42;
+  --code-text: #bb9af7;
+  --tabbar-bg: rgba(26, 27, 38, 0.94);
+  --button-text: #111827;
+  --result-good-text: #d8ffd1;
+  --result-bad-text: #ffd6de;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.34);
+}
+
+:root[data-theme="high-contrast"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #0f0f0f;
+  --surface-soft: #1f1f1f;
+  --text: #ffffff;
+  --muted: #d4d4d4;
+  --line: #ffffff;
+  --primary: #ffff00;
+  --primary-strong: #ffffff;
+  --primary-soft: #303000;
+  --success: #00ff66;
+  --success-soft: #003d1a;
+  --danger: #ff4d4d;
+  --danger-soft: #3d0000;
+  --warning: #ffcc00;
+  --warning-soft: #3d3000;
+  --control-bg: #000000;
+  --field-label: #ffffff;
+  --row-line: rgba(255, 255, 255, 0.42);
+  --code-bg: #1f1f1f;
+  --code-text: #ffff00;
+  --tabbar-bg: rgba(0, 0, 0, 0.96);
+  --button-text: #000000;
+  --result-good-text: #d8ffe7;
+  --result-bad-text: #ffe0e0;
+  --shadow: none;
+}
+
+:root[data-theme="topaz"] {
+  color-scheme: light;
+  --bg: #edf8fb;
+  --surface: #ffffff;
+  --surface-soft: #d9f3f8;
+  --text: #10313f;
+  --muted: #4f7180;
+  --line: #a9d7e4;
+  --primary: #0077b6;
+  --primary-strong: #005b8f;
+  --primary-soft: #caf0f8;
+  --success: #2a9d8f;
+  --success-soft: #d8f3ef;
+  --danger: #c9184a;
+  --danger-soft: #ffe0eb;
+  --warning: #f4a261;
+  --warning-soft: #fff1df;
+  --control-bg: #f8fdff;
+  --field-label: #16475a;
+  --row-line: rgba(0, 119, 182, 0.16);
+  --code-bg: #d9f3f8;
+  --code-text: #005b8f;
+  --tabbar-bg: rgba(237, 248, 251, 0.94);
+  --button-text: #ffffff;
+  --result-good-text: #145a52;
+  --result-bad-text: #7a102b;
+}
+
+:root[data-theme="nord"] {
+  color-scheme: dark;
+  --bg: #2e3440;
+  --surface: #3b4252;
+  --surface-soft: #434c5e;
+  --text: #eceff4;
+  --muted: #d8dee9;
+  --line: #4c566a;
+  --primary: #88c0d0;
+  --primary-strong: #81a1c1;
+  --primary-soft: #3f5263;
+  --success: #a3be8c;
+  --success-soft: #3d4f3a;
+  --danger: #bf616a;
+  --danger-soft: #57343c;
+  --warning: #ebcb8b;
+  --warning-soft: #554935;
+  --control-bg: #343b49;
+  --field-label: #eceff4;
+  --row-line: rgba(216, 222, 233, 0.14);
+  --code-bg: #434c5e;
+  --code-text: #b48ead;
+  --tabbar-bg: rgba(46, 52, 64, 0.94);
+  --button-text: #1f2937;
+  --result-good-text: #ecffe2;
+  --result-bad-text: #ffe4e7;
+}
+
+:root[data-theme="solarized"] {
+  color-scheme: light;
+  --bg: #fdf6e3;
+  --surface: #fffaf0;
+  --surface-soft: #eee8d5;
+  --text: #073642;
+  --muted: #657b83;
+  --line: #d7cfb7;
+  --primary: #268bd2;
+  --primary-strong: #006d9c;
+  --primary-soft: #d9ecf7;
+  --success: #859900;
+  --success-soft: #edf3cf;
+  --danger: #dc322f;
+  --danger-soft: #f7d6d5;
+  --warning: #b58900;
+  --warning-soft: #f5e8bd;
+  --control-bg: #fffdf5;
+  --field-label: #073642;
+  --row-line: rgba(101, 123, 131, 0.18);
+  --code-bg: #eee8d5;
+  --code-text: #6c71c4;
+  --tabbar-bg: rgba(253, 246, 227, 0.94);
+  --button-text: #ffffff;
+  --result-good-text: #465200;
+  --result-bad-text: #7d1d1b;
+}

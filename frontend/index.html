@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#2563eb" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>我爱刷题 Pro</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="apple-touch-icon" href="/180.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/themes.css" />
+    <link rel="stylesheet" href="/app.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <button class="brand" data-go="home">
+          <img src="/192.png" width="34" height="34" alt="" />我爱刷题
+          <b>PRO</b>
+        </button>
+        <nav></nav>
+        <span id="identity"></span>
+      </div>
+    </header>
+    <main><p>正在读取本机题库…</p></main>
+    <dialog aria-labelledby="dialogtitle"></dialog>
+    <input id="file" type="file" hidden accept=".xlsx,.json" />
+    <input id="restore" type="file" hidden accept=".json" />
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>

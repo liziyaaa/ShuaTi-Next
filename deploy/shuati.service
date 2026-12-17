@@ -1,0 +1,20 @@
+[Unit]
+Description=ShuaTi Next API
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=shuati
+Group=shuati
+WorkingDirectory=/opt/shuati/current/backend
+EnvironmentFile=/etc/shuati/api.env
+ExecStart=/opt/shuati/current/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8050 --workers 1 --threads 3 --timeout 60 --max-requests 1800 --max-requests-jitter 200
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
