@@ -1,0 +1,65 @@
+# ShuaTi-Next 项目记忆
+
+给第一次打开仓库的人。这里保存跨会话仍有用的决定、原因、实现入口与待确认事项。操作命令见 [README](../README.md)，每次修改见 [CHANGELOG](../CHANGELOG.md)，工作约定见 [AGENTS](../AGENTS.md)。
+
+## 当前状态
+
+**2026-12-17 · 基于 [330953d](https://github.com/liziyaaa/ShuaTi-Next/commit/330953d543324b62ad0da93373e33c8fd9df920b) 核对。** 这是源码快照。接手时先比对后续提交，尤其留意是否有另一台机器正在提交注册、导入或界面改版。
+
+| 范围 | 该提交已有功能 | 后续方向和核实点 |
+| --- | --- | --- |
+| 学习 | 访客练习、题库管理、错题收藏、模拟考试与续练、备份恢复、PWA 离线缓存 | 保持无账号可练习。真机检查安装、断网重开和升级续练。 |
+| 导入 | Excel、多工作表、旧版完整备份 v2、错题与收藏 JSON、新版完整备份 | 用获授权的旧版真实文件在本地验证 v1 兼容性。不把新版 v1 备份和不同的旧版 JSON 混为一谈。 |
+| 账号 | 用户名、密码、邀请码，Django 管理后台 | 已提出改为邮箱或手机号加密码注册，初期只校验格式。账号标识不能用作已验证的归属证明。核对前后端、旧账号登录、权限和管理员可见字段。 |
+| 分享与同步 | 题库码、共享版本、手动更新、按账号增量同步 | 共享内容与个人答题记录始终分开。注册权限、发布权限和后台权限分别判断。 |
+| 界面 | 题库、刷题、发现、错题、我的五个入口，含内置示例 | 后续倾向简洁的 iOS 液态玻璃风格，减少小字说明，突出主操作。验收优先使用已有题库，不再新增面向用户的演示题库。 |
+| 运行 | 已有同域 HTTPS、部署、证书续期和备份脚本 | 线上实际提交需另行核实。升级已有站点前先备份数据库，检查可恢复性。 |
+
+上表右栏记录需求和待核实事项，不自动触发开发或部署。接手具体任务时，把已核实完成的事项移入现状，留存影响后续决策的原因。
+
+## 来源与长期选择
+
+- **前身**是同一作者的 [ShuaTi / 我爱刷题 Pro](https://github.com/liziyaaa/ShuaTi)。旧版使用 GitHub Pages 和 Supabase。这个仓库独立重建，GitHub 用于代码协作，网站运行不依赖旧服务。保留旧站，旧账号和旧数据库不批量迁入。此决定不适用于清空新版已产生的数据。
+- **用户**主要是准备期末考试的大学生。先服务自己、同学和校内学生，后续视使用情况扩展到更多学校。现阶段免费，保持权限可扩展，不预先加入付费流程。
+- **使用场景**是从 Excel 或分享链接快速开始练习，课间、教室断网也能继续。初次联网后需在实际使用的窗口保存题库。更换站点来源可能导致本机存储无法沿用，切换前提醒导出备份、重新安装。
+- **视觉与交互**沿用原项目的蓝白主色、分组卡片、底部导航和主题。优先题干可读、选项易点、软键盘不挡提交按钮，避免装饰或说明挤占练习空间。
+- **来源核对**可查旧版 [Excel 模板](https://github.com/liziyaaa/ShuaTi/blob/main/expert_script/导题模板.xlsx)、[学习通导出脚本](https://github.com/liziyaaa/ShuaTi/blob/main/expert_script/chaoxing-source-export.user.js) 和 [旧版导入及备份实现](https://github.com/liziyaaa/ShuaTi/blob/main/wo-ai-shuati-pro/app.js)。这些是格式参考。图标许可见 [Lucide 许可](../frontend/LUCIDE-LICENSE.txt)。
+
+## 改功能从哪里开始
+
+| 任务 | 先读 | 关联位置 |
+| --- | --- | --- |
+| 导航、页面、对话框、答题体验 | [app.js](../frontend/app.js) 的 `render`、`click`、`start`、`record` | [页面结构](../frontend/index.html)、[样式](../frontend/app.css)、[主题](../frontend/themes.css) |
+| Excel、JSON 和题型 | [xlsx.js](../frontend/xlsx.js) 的 `sheets`、[import.js](../frontend/import.js) 的 `readFile`、`parseRow`、`legacy` | `app.js` 的 `preview`、[模板生成脚本](../tests/template.py)、[导入测试](../tests/import.test.js) |
+| 本机保存、判题、冲突和备份 | [data.js](../frontend/data.js) 的 `persist`、`materialize`、`correct`、`validateBackup` | `app.js` 的 `save`、`rebuild`、`backup` |
+| 登录、同步、分享 | `app.js` 的 `auth`、`sync`、`share` 与 `data.js` 的 `call` | [路由](../backend/config/urls.py)、[接口与校验](../backend/study/api.py)、[数据模型](../backend/study/models.py)、[后台](../backend/study/admin.py) |
+| 桌面安装、缓存、更新 | [应用清单](../frontend/manifest.webmanifest)、[Service Worker](../frontend/sw.js) | `app.js` 的 `boot`、[Caddy 配置](../deploy/Caddyfile) |
+| 环境、数据库、发布 | [设置](../backend/config/settings.py)、[依赖](../requirements.txt) | [部署](../deploy/install.sh)、[备份](../deploy/backup.sh)、[续期](../deploy/renew.sh) |
+
+## 容易改错的地方
+
+1. **旧题库导入。** A 列题干、B 列答案、C 列解析、D 至 J 列对应 A 至 G。保留选项空位。学习通导出可能没有表头，填空答案可能在题干花括号里且 B 列为空。先识别这种情况再判缺答案。不能过滤所有含“说明”的题。答案冲突应提示，不能向答题者提前显示答案。
+2. **导入与恢复。** 旧 JSON 只提取题目和题库元数据，重新分配 ID。新版完整备份由 `format: "shuati-next"`、版本和事件结构识别，走访客恢复入口。只看版本号会误判。遇到未知结构先检查脱敏字段和导出来源。
+3. **本机和跨设备。** IndexedDB 的 `profiles` 按账号隔离，访客有单独记录。写入时校验修订号，避免多标签页覆盖。已同步事件和待同步事件经 `materialize` 重建视图。改账号标识时要考虑旧本地键和未同步记录。
+4. **重放与冲突。** 客户端只上传勾选题库的变更。服务端按用户和操作 UUID 去重，按游标返回事件。删除标记阻止旧事件复活题库，冲突编辑保留副本。共享更新由接收者确认，变更答案需要重练，进行中的考试保留原题快照。
+5. **运行环境。** 前端无需打包。开发时 Django 同时提供页面与接口。即使未开启生产模式，设置了 `PGDATABASE` 也会切到 PostgreSQL。生产由 Caddy 提供静态资源并反代至 Gunicorn。部署脚本导出 Git HEAD，未提交的本地修改不会进入发布包。获授权核实部署时可检查 `readlink -f /opt/shuati/current` 对应的版本和 `/health/`。健康检查本身无法证明运行的是哪个提交。
+
+## 验证对照表
+
+在仓库根目录运行，环境准备和浏览器测试前置条件见 [README](../README.md)。按实际影响选择，记录通过、失败、跳过及原因。
+
+| 改动 | 检查 |
+| --- | --- |
+| 纯文档 | 检查相对链接、文件名和命令，运行 `git diff --check`，暂存后再运行 `git diff --cached --check`。 |
+| 题库、导入、判题或事件 | `node --test tests/*.test.js`。改表格解析时再跑浏览器导入，并用授权的私有文件本地复核。 |
+| 后端、权限或同步 | `python backend/manage.py check`、`python backend/manage.py test study`。改模型再运行 `python backend/manage.py makemigrations --check --dry-run` 并在隔离库验证迁移。 |
+| 界面、跨端或离线 | 本地服务启动后运行 `python tests/browser.py`。检查手机宽度、离线重开、交卷前后、待同步重试和账号切换。核对脚本是否启用了可选测试，避免误报覆盖范围。 |
+| 部署脚本 | 对改动的 shell 文件执行 `bash -n`。生产升级需先明确授权范围、目标提交、备份与回退路径。不要用线上数据库跑测试或压测。 |
+
+### 在另一台机器接手
+
+首次使用按 README 克隆和准备环境。已有工作副本先确认所在分支和未提交改动。在干净的 main 上可用 `git pull --ff-only origin main` 更新。若有分叉，先比对两侧提交。工作保存在其他分支时，应切换到共享的任务分支后再继续。
+
+可直接给其他 Agent 的开场指令：
+
+> 请先读仓库根目录 AGENTS.md、docs/PROJECT_MEMORY.md、CHANGELOG.md 最新记录和 README.md，核对当前分支、未提交改动与最近提交。完成本次需求后运行相关验证，同步更新项目记忆与变更记录，并说明提交、推送、部署状态。本次需求是……

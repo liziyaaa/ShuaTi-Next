@@ -2,6 +2,18 @@
 
 面向校内自测的离线优先刷题应用。前端使用原生 ES Modules、IndexedDB 和 Service Worker，后端使用 Django、DRF 和 PostgreSQL。同域 HTTPS 提供前端、接口和后台。线上不加载 GitHub Pages、Supabase、CDN 或第三方统计脚本。
 
+## 跨设备开发与项目来源
+
+本项目由同一作者在 [ShuaTi](https://github.com/liziyaaa/ShuaTi) 的使用经验上独立重建，主要服务大学生的课程复习和期末自测。保留旧版题库文件导入、移动端交互和离线体验。新版独立维护账号与同步数据，不需要迁移旧站数据库。
+
+| 想了解什么 | 从这里开始 |
+| --- | --- |
+| 交给 Codex 或其他 Agent 修改 | [AGENTS.md](AGENTS.md) 规定接手、验证和每次修改后的记录流程。 |
+| 为什么这样设计、功能在哪改、哪些需求仍待确认 | [项目记忆](docs/PROJECT_MEMORY.md) 提供源码入口和测试对照表。 |
+| 上一次改了什么、如何验证、还有什么没做 | [修改记录](CHANGELOG.md) 按任务倒序排列，精确差异看 [Git 历史](https://github.com/liziyaaa/ShuaTi-Next/commits/main/)。 |
+
+换电脑前，将代码和交接记录一并提交并推送到同一分支。另一台电脑打开该分支的仓库根目录即可接手。未推送的修改、聊天记录、浏览器题库和本地环境不随仓库自动同步。
+
 ## 第一次使用
 
 1. 打开首页，点击「试做一组」或下载 [Excel 模板](frontend/template.xlsx)。在「我的题库」表中从第二行开始填写，另一张表有六道示例。
@@ -36,7 +48,16 @@ shuati-manage shell -c 'from study.models import Invite; print(Invite.objects.cr
 
 ## 本地开发
 
-使用 Python 3.10–3.13 和 Node.js 22 以上。前端无需构建，开发模式使用 SQLite，重启开发进程会重置临时签名密钥，需重新登录。生产模式要求传入密钥和站点主机并使用 PostgreSQL。
+首次在新电脑上运行以下命令。已有工作副本时，先按 [接手指引](AGENTS.md) 检查分支和本地修改。
+
+```bash
+git clone https://github.com/liziyaaa/ShuaTi-Next.git
+cd ShuaTi-Next
+```
+
+使用 Python 3.10–3.13 和 Node.js 22 以上。前端无需构建。默认开发环境使用 SQLite，重启开发进程会重置临时签名密钥，需重新登录。生产模式要求传入密钥和站点主机并使用 PostgreSQL。**迁移前检查环境**，设置了 `PGDATABASE` 时即使在开发模式也会使用 PostgreSQL。本地 SQLite 开发请在没有设置 `SHUATI_PROD` 和 `PGDATABASE` 的终端中进行。
+
+macOS 或 Linux 在仓库根目录执行以下命令。
 
 ```bash
 python3 -m venv .venv
@@ -46,9 +67,20 @@ python backend/manage.py migrate
 python backend/manage.py runserver 127.0.0.1:8108 --noreload
 ```
 
-Windows PowerShell 中激活环境可用 `.\\.venv\\Scripts\\Activate.ps1`。本机地址为 http://127.0.0.1:8108/ 。更新前端资源时同步递增 frontend/sw.js 的缓存版本号。
+Windows PowerShell 可直接使用虚拟环境内的 Python，无需修改脚本执行策略。
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe backend\manage.py migrate
+.\.venv\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8108 --noreload
+```
+
+示例使用 Python 3.12，可换成已安装的受支持版本。本机地址为 http://127.0.0.1:8108/ 。更新前端资源时同步递增 `frontend/sw.js` 的缓存版本号。
 
 ## 验证
+
+在仓库根目录执行。另开终端时需再次激活项目虚拟环境，Windows 未激活时将下方的 `python` 替换为 `.\.venv\Scripts\python.exe`。
 
 ```bash
 node --test tests/*.test.js
