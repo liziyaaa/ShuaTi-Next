@@ -17,18 +17,21 @@
     <link rel="stylesheet" href="/app.css" />
     <script type="module" src="/app.js"></script>
   </head>
-  <body>
-    <header>
-      <div>
-        <button class="brand" data-go="home">
-          <img src="/duck-hello.webp" width="44" height="44" alt="" />捞我
-          <span>LAOWO</span>
-        </button>
-        <nav class="toolbar-pane" aria-label="主导航"></nav>
-        <span id="identity"></span>
-      </div>
-    </header>
-    <main></main>
+  <body class="app-shell">
+    <div id="page-scroll">
+      <header>
+        <div>
+          <button class="brand" data-go="home">
+            <img src="/duck-hello.webp" width="44" height="44" alt="" />捞我
+            <span>LAOWO</span>
+          </button>
+          <nav class="toolbar-pane" aria-label="主导航"></nav>
+          <span id="identity"></span>
+        </div>
+      </header>
+      <main></main>
+    </div>
+    <footer class="controls" aria-label="答题操作" hidden></footer>
     <dialog aria-labelledby="dialogtitle"></dialog>
     <input id="file" type="file" hidden accept=".xlsx,.json" />
     <input id="restore" type="file" hidden accept=".json" />

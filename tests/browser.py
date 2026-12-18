@@ -37,9 +37,12 @@ def file():
 errors = []
 
 
-def launch(browser, width=390):
+def launch(browser, width=390, touch=False):
     context = browser.new_context(
-        viewport=dict(width=width, height=844), accept_downloads=True
+        viewport=dict(width=width, height=844),
+        accept_downloads=True,
+        has_touch=touch,
+        is_mobile=touch,
     )
     page = context.new_page()
     page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -56,6 +59,48 @@ def launch(browser, width=390):
 
 def button(p, label):
     p.get_by_role("button", name=label, exact=True).first.click()
+
+
+def check_dock(p, bar, content, last):
+    # Overshoot both ends and check the last card clears the bar.
+    expect(p.locator(last)).to_be_visible()
+    expect(p.locator(bar)).to_be_visible()
+    assert p.evaluate(
+        """async ([bar, content, last]) => {
+        const el = document.querySelector(bar), area = document.querySelector(content);
+        const rect = () => el.getBoundingClientRect();
+        await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})));
+        const y = rect().top;
+        const fail = reason => { throw Error([reason, y, rect().top, rect().bottom,
+            innerHeight, area.clientHeight, area.scrollHeight, area.scrollTop,
+            document.querySelector(last).getBoundingClientRect().bottom].join(" ")); };
+        if (!rect().height || area.scrollHeight <= area.clientHeight) return fail("no scroll");
+        if (bar !== ".confirm" && Math.abs(innerHeight - rect().bottom -
+            parseFloat(getComputedStyle(el).bottom)) > 1) return fail("wrong inset");
+        for (const pos of [area.scrollHeight / 3, 1e6, -100]) {
+            area.scrollTop = pos;
+            await new Promise(requestAnimationFrame);
+            if (Math.abs(rect().top - y) > 1 || window.scrollY !== 0) return fail("moved");
+            if (pos === 1e6 && document.querySelector(last).getBoundingClientRect().bottom
+                > y + 1) return fail("covered");
+        }
+        return area.scrollTop === 0;
+    }""",
+        [bar, content, last],
+    ), (bar, p.viewport_size)
+
+
+def check_sheet(p):
+    title = p.locator("#dialogtitle")
+    expect(title).to_be_focused()
+    expect(title).to_have_css("outline-style", "none")
+    close = p.locator("dialog [data-go=close]").first
+    expect(close).to_have_css("outline-style", "none")
+    p.keyboard.press("Tab")
+    expect(close).to_be_focused()
+    expect(close).to_have_css("outline-style", "solid")
+    p.keyboard.press("Escape")
+    expect(p.locator("dialog")).not_to_be_visible()
 
 
 def visual(p, name):
@@ -133,7 +178,13 @@ with sync_playwright() as pw:
     button(p, "提交答案")
     expect(p.locator("main")).to_contain_text("回答错误")
     visual(p, "incorrect")
+    p.set_viewport_size(dict(width=320, height=380))
+    check_dock(p, ".controls", "#page-scroll", ".feedback")
+    p.locator("#page-scroll").evaluate("e => e.scrollTop = e.scrollHeight")
     button(p, "下一题")
+    expect(p.locator(".reader-top")).to_contain_text("3 / 3")
+    assert p.locator("#page-scroll").evaluate("e => e.scrollTop === 0")
+    p.set_viewport_size(dict(width=390, height=844))
     p.locator(".option").first.click()
     button(p, "完成练习")
     button(p, "查看结果")
@@ -150,6 +201,9 @@ with sync_playwright() as pw:
     p.locator("dialog .line").first.click()
     button(p, "开始作答")
     expect(p.locator("main")).not_to_contain_text("欧姆")
+    p.set_viewport_size(dict(width=568, height=260))
+    check_dock(p, ".controls", "#page-scroll", ".exam-note")
+    p.set_viewport_size(dict(width=390, height=844))
     button(p, "答题卡") if p.get_by_role("button", name="答题卡").count() else button(
         p, "1 / 3"
     )
@@ -244,7 +298,7 @@ with sync_playwright() as pw:
         data = json.loads(source.read_text())
         name = uuid.uuid4().hex[:9] + "@example.edu"
         pw1 = uuid.uuid4().hex
-        c5, p5 = launch(browser, 390)
+        c5, p5 = launch(browser, 390, touch=True)
         p5.set_default_timeout(15000)
         button(p5, "登录")
         button(p5, "注册新账号")
@@ -271,6 +325,15 @@ with sync_playwright() as pw:
         button(p5, "保存")
         expect(p5.locator(".profile-edit")).to_contain_text("复习中")
         visual(p5, "profile-done")
+        assert p5.evaluate("""() => {
+            const x = s => document.querySelector(s).getBoundingClientRect().left;
+            return Math.abs(x(".profile-edit .avatar") - x(".profile .stats")) < 1;
+        }""")
+        check_dock(p5, "nav", "#page-scroll", "[data-go=version]")
+        for action in ("sync", "exams", "password", "mine", "theme", "editProfile"):
+            p5.locator(f"main [data-go={action}]").tap()
+            check_sheet(p5)
+        print("Touch sheets, keyboard focus, profile alignment and navigation OK")
         button(p5, "题库")
         p5.locator("#file").set_input_files(source)
         expect(p5.locator("dialog")).to_contain_text(
@@ -279,6 +342,9 @@ with sync_playwright() as pw:
         expect(p5.locator("[data-group]:checked")).to_have_count(len(data["banks"]))
         p5.locator("[name=upload]").check()
         visual(p5, "preview")
+        check_dock(
+            p5, ".confirm", ".preview-scroll", ".preview-scroll section:last-child"
+        )
         with p5.expect_response(
             lambda r: "/api/v1/sync/" in r.url and r.status == 200, timeout=30000
         ):
@@ -294,6 +360,7 @@ with sync_playwright() as pw:
         expect(p5.locator("#filter")).to_have_value("")
         p5.locator("summary").first.click()
         visual(p5, "expanded")
+        check_dock(p5, "nav", "#page-scroll", ".course:last-child")
         button(p5, "分享整门课")
         expect(p5.locator("dialog")).to_contain_text("生成题库码")
         expect(p5.locator("dialog")).to_contain_text(
@@ -312,11 +379,15 @@ with sync_playwright() as pw:
             p5.locator(".option[data-id=" + record["answer"] + "]").click()
             expect(p5.locator(".feedback")).to_contain_text("回答正确")
         visual(p5, "answer")
+        p5.set_viewport_size(dict(width=375, height=480))
+        check_dock(p5, ".controls", "#page-scroll", ".feedback")
+        p5.set_viewport_size(dict(width=390, height=844))
         button(p5, "暂存退出")
         expect(p5.locator(".resume")).to_be_visible()
         p5.set_viewport_size(dict(width=430, height=900))
         visual(p5, "continue")
         p5.set_viewport_size(dict(width=1280, height=840))
+        expect(p5.locator("header nav")).to_be_visible()
         visual(p5, "continue-desktop")
         c6, p6 = launch(browser, 1280)
         button(p6, "登录")
@@ -419,6 +490,17 @@ with sync_playwright() as pw:
             assert "/admin/overview/" in p8.url
             expect(p8.locator(".review-card details")).to_have_count(len(data["banks"]))
             visual(p8, "moderation")
+            p8.locator(".review-card details summary").first.click()
+            assert p8.evaluate("""async () => {
+                const bar = document.querySelector(".review-bar");
+                const first = document.querySelector(".review-card li");
+                first.scrollIntoView();
+                const top = bar.getBoundingClientRect().top;
+                scrollBy(0, 400);
+                await new Promise(requestAnimationFrame);
+                return Math.abs(bar.getBoundingClientRect().top - top) < 1 &&
+                    Math.abs(bar.getBoundingClientRect().bottom - innerHeight) < 1;
+            }""")
             button(p8, "通过并公开")
             expect(p8.locator(".notice")).to_contain_text("通过")
             button(guest, "发现")

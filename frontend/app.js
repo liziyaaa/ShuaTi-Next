@@ -18,8 +18,19 @@ import {
 import { icon as i } from "./icons.js";
 import { accountName } from "./account.js";
 const $ = (s) => document.querySelector(s),
+  scroller = $("#page-scroll"),
   main = $("main"),
   dlg = $("dialog");
+// On phones keep the glass bar outside the scroll layer, including in standalone mode.
+const compact = matchMedia("(max-width: 900px)");
+function placeNav() {
+  const bar = $("nav");
+  if (compact.matches) scroller.after(bar);
+  else $("#identity").before(bar);
+}
+compact.addEventListener("change", placeNav);
+placeNav();
+
 const e = (x) =>
   String(x ?? "")
     .replaceAll("&", "&amp;")
@@ -79,7 +90,7 @@ function error(ex) {
 function modal(title, text, handler, kind = "") {
   dlg.className = kind;
   document.body.append($("#toast"));
-  dlg.innerHTML = `<div class="row"><h2 id="dialogtitle">${e(title)}</h2>${ico("close", "x", "关闭")}</div><form>${text}</form>`;
+  dlg.innerHTML = `<div class="row"><h2 id="dialogtitle" tabindex="-1" autofocus>${e(title)}</h2>${ico("close", "x", "关闭")}</div><form>${text}</form>`;
   dlg.querySelector("form").onsubmit = async (ev) => {
     ev.preventDefault();
     const form = ev.currentTarget;
@@ -94,6 +105,7 @@ function modal(title, text, handler, kind = "") {
     }
   };
   if (!dlg.open) dlg.showModal();
+  else $("#dialogtitle").focus({ preventScroll: true });
   dlg.scrollTop = 0;
 }
 dlg.onclose = () => {
@@ -169,7 +181,7 @@ function go(next) {
   clearTimeout(catalogTimer);
   catalog = null;
   render();
-  window.scrollTo(0, 0);
+  scroller.scrollTop = 0;
   if (page === "discover") listCatalog();
 }
 function header() {
@@ -206,6 +218,9 @@ function render() {
   main.innerHTML = { home, train, review, discover, me, run: practice, result }[
     page
   ]();
+  const controls = $(".controls");
+  controls.hidden = page !== "run";
+  controls.innerHTML = controls.hidden ? "" : practiceControls(state.run);
   if (page === "run") restoreFill();
   if (page === "me") paintAvatar(main, currentProfile().avatar);
 }
@@ -492,7 +507,13 @@ function practice() {
          .join("")
  }
  </section>${sent ? explain(q, pick) : r.exam ? `<p class="exam-note">${i("timer")}交卷后统一评分</p>` : ""}
- <div class="controls">${n ? btn("prev", "上一题", "soft", "chevron-left") : btn("picker", "答题卡", "soft", "layout-grid")}${!sent && !r.exam ? btn("submit", "提交答案", "primary") : n + 1 === len ? btn("finish", r.exam ? "交卷" : "完成练习", "primary") : btn("next", "下一题", "primary", "chevron-right")}</div></div>`;
+ </div>`;
+}
+function practiceControls(r) {
+  const n = r.index,
+    sent = !r.exam && r.sent[n],
+    len = r.data.questions.length;
+  return `${n ? btn("prev", "上一题", "soft", "chevron-left") : btn("picker", "答题卡", "soft", "layout-grid")}${!sent && !r.exam ? btn("submit", "提交答案", "primary") : n + 1 === len ? btn("finish", r.exam ? "交卷" : "完成练习", "primary") : btn("next", "下一题", "primary", "chevron-right")}`;
 }
 let draft;
 function restoreFill() {
@@ -560,7 +581,7 @@ async function record(action, value) {
         reviewAt = 0;
         page = "result";
         render();
-        scrollTo(0, 0);
+        scroller.scrollTop = 0;
       },
       missing ? "search" : "",
     );
@@ -568,7 +589,7 @@ async function record(action, value) {
   await append(events, r);
   close();
   render();
-  if (n !== r.index) scrollTo(0, 0);
+  if (n !== r.index) scroller.scrollTop = 0;
 }
 function answered(r, j) {
   return r.exam ? r.picks[j].some((x) => x.trim()) : r.sent[j];
@@ -648,7 +669,7 @@ async function preview(file) {
   const preserve = groups[0].legacy && !banks.length;
   modal(
     "导入预览",
-    `<div class="import-summary">${i("file-text", 24)}<div><strong>${e(file.name)}</strong>${hint(summary)}</div></div>` +
+    `<div class="preview-scroll"><div class="import-summary">${i("file-text", 24)}<div><strong>${e(file.name)}</strong>${hint(summary)}</div></div>` +
       (!user ? hint("访客题库仅保存在本机") : "") +
       (duplicates
         ? `<label class="inline"><input type="checkbox" name="dup" ${preserve ? "checked" : ""}>保留重复题</label>`
@@ -681,6 +702,7 @@ async function preview(file) {
       }</section>`;
         })
         .join("") +
+      "</div>" +
       (valid
         ? '<div class="confirm">' + submit("确认导入") + "</div>"
         : hint("没有可导入的题目")),
