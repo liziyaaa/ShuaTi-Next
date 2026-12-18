@@ -1,4 +1,6 @@
+import base64
 import json
+import unicodedata
 import uuid
 from datetime import timedelta
 
@@ -7,7 +9,7 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as PasswordError
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Q
+from django.db.models import Case, Q, When
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
@@ -20,7 +22,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from .accounts import account_name, can_report
-from .models import Edition, Event, Share, available_code
+from .catalog import match_metadata, search_text
+from .models import Edition, Event, Profile, Share, available_code
 
 
 def require(test, msg="请求格式有误"):
@@ -140,10 +143,13 @@ def health(request):
 
 def identity(request):
     u = request.user
+    profile = getattr(u, "profile", None)
     return Response(
         dict(
             csrf=get_token(request),
             user=u.username if u.is_authenticated else "",
+            nickname=profile.nickname if profile else "捞我同学",
+            avatar=profile.avatar if profile else "hello",
             publish=can_list(u),
             admin=can_report(u),
         )
@@ -171,6 +177,33 @@ def auth(request):
     if op == "logout":
         logout(request)
         return identity(request)
+    if op == "profile":
+        if not request.user.is_authenticated:
+            return Response(status=403)
+        check_owner(request)
+        nickname = d.get("nickname")
+        require(
+            isinstance(nickname, str)
+            and 1 <= len(nickname.strip()) <= 24
+            and not any(unicodedata.category(c) in ("Cc", "Cs") for c in nickname)
+            and any(c.isprintable() and not c.isspace() for c in nickname),
+            "请输入 1 至 24 个字符的用户名",
+        )
+        avatar = d.get("avatar")
+        require(isinstance(avatar, str), "请选择头像")
+        if avatar not in ("hello", "focus", "finish", "search", "review", "empty"):
+            # Only a fixed RGBA thumbnail, never accept original files or URLs.
+            size = 128 * 128 * 4
+            require(len(avatar) == 4 * ((size + 2) // 3), "头像格式不正确")
+            try:
+                raw = base64.b64decode(avatar, validate=True)
+            except ValueError:
+                require(False, "头像格式不正确")
+            require(len(raw) == size, "头像格式不正确")
+        Profile.objects.update_or_create(
+            user=request.user, defaults={"nickname": nickname.strip(), "avatar": avatar}
+        )
+        return identity(request)
     pw = s.CharField(max_length=128, trim_whitespace=False).run_validation(
         d.get("password")
     )
@@ -186,7 +219,7 @@ def auth(request):
         update_session_auth_hash(request, request.user)
         return identity(request)
     require(op in ("login", "register"))
-    name = account_name(d.get("name"), legacy=op == "login")
+    name = account_name(d.get("name"))
     require(name, "请输入有效的邮箱或中国大陆手机号")
     if op == "register":
         u = User(username=name, email=name if "@" in name else "")
@@ -362,6 +395,7 @@ def publish(user, d, owned, members, banks):
                 for key, b in zip(members, banks)
             ]
         }
+    obj.search_text = search_text(banks)
     obj.save()
     Edition.objects.create(share=obj, version=obj.version, content=body)
     return Response(summary(obj, owner=True))
@@ -375,14 +409,22 @@ def share(request):
     SessionAuthentication().enforce_csrf(request)
     visible = live().filter(private=False, owner__is_active=True)
     if request.method == "GET":
-        q = request.query_params.get("search", "")[:100]
+        q = request.query_params.get("search", "").strip()[:100]
+        listing = visible.filter(listed=True, short_code__isnull=False).defer(
+            "search_text"
+        )
+        if q:
+            listing = listing.filter(
+                Q(title__icontains=q) | Q(short_code__iexact=q) | match_metadata(q)
+            )
+        rank = Case(
+            When(short_code__iexact=q, then=0),
+            When(title__iexact=q, then=1),
+            When(title__icontains=q, then=2),
+            default=3,
+        )
         return Response(
-            [
-                summary(x)
-                for x in visible.filter(
-                    listed=True, short_code__isnull=False, title__icontains=q
-                ).order_by("-updated")[:40]
-            ]
+            [summary(x) for x in listing.order_by(rank, "-updated", "-pk")[:40]]
         )
     d = request.data
     require(isinstance(d, dict))

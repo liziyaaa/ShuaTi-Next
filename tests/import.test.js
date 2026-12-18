@@ -109,7 +109,7 @@ test("账号格式与归一化", () => {
     "foo@x..cn",
   ])
     assert.equal(accountName(n), "");
-  assert.equal(accountName("Old_1", true), "old_1");
+  assert.equal(accountName("Old_1"), "");
 });
 test("兼容 v1，按原顺序还原且保留跨章重复项", async () => {
   const item = {

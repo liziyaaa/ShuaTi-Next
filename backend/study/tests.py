@@ -103,8 +103,9 @@ class Platform(TestCase):
         pw = uid()
         self.bob.set_password(pw)
         self.bob.save()
-        self.send(AUTH, dict(op="login", name="Bob", password=pw))
-        self.assertEqual(self.client.get(AUTH).json()["user"], "bob")
+        self.client.logout()
+        self.send(AUTH, dict(op="login", name="Bob", password=pw), 400)
+        self.assertEqual(self.client.get(AUTH).json()["user"], "")
 
     def test_dashboard(self):
         url = "/admin/overview/"
@@ -300,3 +301,122 @@ class Platform(TestCase):
         saved = self.send(SYNC, dict(user="alice", events=[ev]))["events"][0]
         for k in ("shareId", "memberId", "source"):
             self.assertEqual(saved[k], ev[k])
+
+    def test_edit_profile(self):
+        import base64
+
+        body = dict(op="profile", user="alice", nickname="同一个名字", avatar="focus")
+        self.assertEqual(self.send(AUTH, body)["nickname"], "同一个名字")
+        self.client.force_login(self.bob)
+        self.send(AUTH, body, 400)
+        body.update(user="bob")
+        self.assertEqual(self.send(AUTH, body)["nickname"], "同一个名字")
+        for invalid in ("", "  ", "a" * 25, chr(0)):
+            self.send(AUTH, {**body, "nickname": invalid}, 400)
+        for invalid in ("data:image/svg+xml,", "garbage", "@" * 87384):
+            self.send(AUTH, {**body, "avatar": invalid}, 400)
+        raw = base64.b64encode(bytes(65536)).decode()
+        self.send(AUTH, {**body, "avatar": raw})
+        self.assertEqual(self.client.get(AUTH).json()["avatar"], raw)
+        self.client.logout()
+        self.assertEqual(
+            self.client.post(AUTH, body, content_type="application/json").status_code,
+            403,
+        )
+        self.assertNotIn(raw, str(self.client.get(AUTH).json()))
+
+    def test_catalog_metadata(self):
+        rows = [
+            dict(
+                bank=self.id,
+                data={
+                    **self.bank,
+                    "course": "中国近现代史纲要",
+                    "chapter": "第五章",
+                    "tags": ["期末复习"],
+                },
+            ),
+            dict(bank=uid(), data={**self.bank, "course": "Second Subject"}),
+        ]
+        item = self.send(SHARE, dict(user="alice", op="publish", banks=rows))
+
+        def search(q):
+            return self.client.get(SHARE, {"search": q}).json()
+
+        self.assertEqual(search("近代史"), [])
+        data = dict(
+            user="alice", op="access", mode="public", version=1, shareId=item["shareId"]
+        )
+        item = self.send(SHARE, data)
+        for q in (
+            "近代史",
+            "现代史",
+            "中国史纲",
+            "近代史纲",
+            "近现代史",
+            "中国 近代史",
+            "近代史 第五章",
+            "期末",
+            "ＳＥＣＯＮＤ",
+            "subject",
+            item["shortCode"].lower(),
+        ):
+            self.assertEqual(search(q)[0]["shareId"], item["shareId"])
+        self.assertFalse(search(item["code"]))
+        self.assertFalse(search("题干"))
+        self.send(SHARE, {**data, "mode": "private"})
+        self.assertFalse(search("期末"))
+
+    def test_manage_in_overview(self):
+        path = "/admin/overview/"
+        self.alice.is_staff = True
+        self.alice.save()
+        for action, field, status in [
+            ("grant", "publish", True),
+            ("remove", "publish", False),
+            ("disable", "active", False),
+            ("enable", "active", True),
+        ]:
+            r = self.client.post(path, dict(target=self.bob.pk, action=action))
+            self.assertRedirects(r, path)
+            bob = User.objects.get(pk=self.bob.pk)
+            self.assertEqual(
+                bob.has_perm("study.publish_bank")
+                if field == "publish"
+                else bob.is_active,
+                status,
+            )
+        self.assertEqual(
+            self.client.post(
+                path, dict(target=self.alice.pk, action="disable")
+            ).status_code,
+            404,
+        )
+        self.client.force_login(self.bob)
+        obj = self.send(SHARE, {**self.pub, "user": "bob"})
+        pending = self.send(
+            SHARE,
+            dict(
+                op="access",
+                mode="public",
+                version=1,
+                user="bob",
+                shareId=obj["shareId"],
+            ),
+        )
+        post = dict(
+            target=obj["shareId"], action="approve", reviewed=pending["updated"]
+        )
+        path += "?tab=banks"
+        self.assertEqual(self.client.post(path, post).status_code, 302)
+        self.client.force_login(self.alice)
+        self.assertContains(self.client.get(path + "&open=" + obj["shareId"]), "题干")
+        self.client.post(path, {**post, "reviewed": "stale"})
+        self.assertFalse(Share.objects.get().listed)
+        self.client.post(path, post)
+        current = Share.objects.get()
+        self.assertTrue(current.listed)
+        self.client.post(
+            path, {**post, "reviewed": current.updated.isoformat(), "action": "reject"}
+        )
+        self.assertFalse(Share.objects.get().listed)

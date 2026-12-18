@@ -4,16 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="referrer" content="same-origin">
-  <title>用户概览 · 捞我</title>
+  <title>管理中心 · 捞我</title>
   <link rel="icon" href="/32.png">
   <link rel="stylesheet" href="/ios.css"><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/app.css">
 </head>
 <body class="dashboard">
 <main>
   <div class="row"><a class="brand" href="/"><img src="/duck-hello.webp" width="44" height="44" alt="" />捞我 <span>LAOWO</span></a>
-    <a class="soft" href="{% url 'admin:index' %}">平台管理 ↗</a></div>
-  <h1>用户概览</h1>
-  {% if perms.study.change_share %}<a class="soft" href="{% url 'admin:study_share_changelist' %}?review__exact=pending">题库审核</a>{% endif %}
+    <form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button class="text">退出管理</button></form></div>
+  <h1>{% if banks %}题库审核{% else %}用户概览{% endif %}</h1>
+  {% if perms.study.change_share %}
+  <nav class="dash-tabs" aria-label="管理">
+    <a href="?" {% if not banks %}aria-current="page"{% endif %}>用户概览</a>
+    <a href="?tab=banks" aria-label="题库审核" {% if banks %}aria-current="page"{% endif %}>题库审核{% if pending %}<b>{{ pending }}</b>{% endif %}</a>
+  </nav>
+  {% endif %}
+  {% for message in messages %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+  {% if banks %}
+    {% include "admin/bank_list.html" %}
+  {% else %}
   <div class="metrics">
     <a href="?"><span>注册用户</span><b>{{ totals.accounts }}</b></a>
     <a href="?scope=new"><span>今日新增</span><b>{{ totals.new }}</b></a>
@@ -31,11 +40,11 @@
     <button class="primary">查询</button>
   </form>
   <section class="table-wrap"><table>
-    <thead><tr><th>账号</th><th>状态</th><th>注册时间</th><th>最近登录</th><th>最近上传</th><th>答题</th><th>正确率</th><th>考试</th></tr></thead>
+    <thead><tr><th>账号</th><th>状态</th><th>注册时间</th><th>最近登录</th><th>最近上传</th><th>答题</th><th>正确率</th><th>考试</th>{% if perms.auth.change_user %}<th>管理</th>{% endif %}</tr></thead>
     <tbody>
       {% for u in page %}
       <tr>
-        <td data-title="账号"><a href="{% url 'admin:auth_user_change' u.pk %}">{{ u.username }}</a></td>
+        <td data-title="账号"><span class="user-data"><strong>{{ u.profile.nickname|default:"捞我同学" }}</strong><small>{{ u.username }}</small></span></td>
         <td data-title="状态">{% if u.is_active %}正常{% else %}<span class="warn">停用</span>{% endif %}</td>
         <td data-title="注册时间">{{ u.date_joined|date:"Y-m-d H:i" }}</td>
         <td data-title="最近登录">{{ u.last_login|date:"Y-m-d H:i"|default:"—" }}</td>
@@ -43,19 +52,37 @@
         <td data-title="答题">{{ u.stats.answers|default:0 }}</td>
         <td data-title="正确率">{{ u.accuracy|default:"—" }}</td>
         <td data-title="考试">{{ u.stats.exams|default:0 }}</td>
+        {% if perms.auth.change_user %}
+        <td data-title="管理">
+          <details class="user-actions"><summary>操作</summary>
+            <form method="post">
+              {% csrf_token %}<input type="hidden" name="target" value="{{ u.pk }}">
+              {% if request.user.is_superuser %}
+                {% if u.inherited %}<span>所在组可直接公开</span>
+                {% elif u.direct %}<button class="text" name="action" value="remove">取消免审</button>
+                {% else %}<button class="text" name="action" value="grant">授予免审</button>{% endif %}
+              {% endif %}
+              {% if u.is_active %}<button class="text warn" name="action" value="disable">停用账号</button>
+              {% else %}<button class="text" name="action" value="enable">启用账号</button>{% endif %}
+            </form>
+          </details>
+        </td>
+        {% endif %}
       </tr>
       {% empty %}<tr><td colspan="8" class="empty">暂无用户</td></tr>{% endfor %}
     </tbody>
   </table></section>
+  {% endif %}
   <div class="row pages">
-    {% if page.has_previous %}<a href="?q={{ q|urlencode }}&amp;scope={{ scope|urlencode }}&amp;page={{ page.previous_page_number }}">上一页</a>{% endif %}
-    <span>{{ page.paginator.count }} 人 · {{ page.number }} / {{ page.paginator.num_pages }}</span>
-    {% if page.has_next %}<a href="?q={{ q|urlencode }}&amp;scope={{ scope|urlencode }}&amp;page={{ page.next_page_number }}">下一页</a>{% endif %}
+    {% if page.has_previous %}<a href="?{% if banks %}tab=banks&amp;{% endif %}q={{ q|urlencode }}&amp;scope={{ scope|urlencode }}&amp;page={{ page.previous_page_number }}">上一页</a>{% endif %}
+    <span>{{ page.paginator.count }} {% if banks %}份{% else %}人{% endif %} · {{ page.number }} / {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a href="?{% if banks %}tab=banks&amp;{% endif %}q={{ q|urlencode }}&amp;scope={{ scope|urlencode }}&amp;page={{ page.next_page_number }}">下一页</a>{% endif %}
   </div>
-  <details><summary>统计口径</summary>
+  {% if not banks %}<details><summary>统计口径</summary>
     <p>仅统计非管理账号。活跃指近 7 天登录或上传数据。答题含重复作答及考试判分，仅统计已同步记录。邮箱和手机号未验证归属。</p>
-  </details>
+  </details>{% endif %}
   <div class="row admin-actions"><a href="{% url 'admin:password_change' %}">修改密码</a>
-  <form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button class="text">退出管理</button></form></div>
+  {% if request.user.is_superuser %}<a href="{% url 'admin:index' %}">高级管理</a>{% endif %}
+  </div>
 </main>
 </body></html>

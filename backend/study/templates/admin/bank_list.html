@@ -1,0 +1,42 @@
+<form method="get" class="filters">
+  <input type="hidden" name="tab" value="banks">
+  <input type="search" name="q" aria-label="搜索题库" value="{{ q }}" placeholder="题库名、公开码或发布者" maxlength="100">
+  <select name="scope" aria-label="审核状态">
+    <option value="pending">待审核</option>
+    <option value="public" {% if scope == "public" %}selected{% endif %}>已公开</option>
+    <option value="rejected" {% if scope == "rejected" %}selected{% endif %}>已驳回或下架</option>
+  </select>
+  <button class="primary">查询</button>
+</form>
+<section class="review-list">
+{% for item in page %}
+  <article class="card review-card" id="s{{ item.pk }}">
+    <h2>{{ item.title }}</h2>
+    <p>{{ item.owner.profile.nickname|default:"捞我同学" }} · {{ item.owner.username }}</p>
+    <div class="row"><small>{{ item.members|length }} 章 · v{{ item.version }} · {{ item.updated|date:"m-d H:i" }}</small>
+    {% if scope != "rejected" %}
+    <a class="soft" href="?tab=banks&amp;scope={{ scope }}&amp;q={{ q|urlencode }}&amp;page={{ page.number }}{% if not item.chapters %}&amp;open={{ item.share_id }}{% endif %}#s{{ item.pk }}">{% if item.chapters %}收起{% else %}查看题目{% endif %}</a>
+    {% endif %}</div>
+    {% if item.chapters %}
+    {% for bank in item.chapters %}
+    <details><summary>{{ bank.course }} {{ bank.chapter }} · {{ bank.questions|length }} 题</summary>
+      <p>{{ bank.tags|join:" · " }}</p>
+      <ol>{% for question in bank.questions %}<li><strong>{{ question.stem }}</strong>
+        {% for key, option in question.options.items %}<p>{{ key }}. {{ option }}</p>{% endfor %}
+        <p>答案　{{ question.answer|join:"、" }}</p>
+        {% if question.analysis %}<p>解析　{{ question.analysis }}</p>{% endif %}
+      </li>{% endfor %}</ol>
+    </details>
+    {% endfor %}
+    <form method="post" class="review-bar">
+      {% csrf_token %}
+      <input type="hidden" name="target" value="{{ item.share_id }}">
+      <input type="hidden" name="reviewed" value="{{ item.reviewed }}">
+      {% if item.listed %}<button class="soft warn" name="action" value="reject">从广场下架</button>
+      {% else %}<button class="soft" name="action" value="reject">驳回申请</button>
+      <button class="primary" name="action" value="approve">通过并公开</button>{% endif %}
+    </form>
+    {% endif %}
+  </article>
+{% empty %}<p class="muted">{% if q %}没有匹配的题库{% elif scope == "pending" %}暂无待审核题库{% else %}暂无题库{% endif %}</p>{% endfor %}
+</section>

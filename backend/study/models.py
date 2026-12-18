@@ -36,6 +36,12 @@ class Event(models.Model):
         indexes = [models.Index(fields=["user", "id"])]
 
 
+class Profile(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    nickname = models.CharField(max_length=24)
+    avatar = models.TextField(default="hello")
+
+
 class RetiredCode(models.Model):
     # Do not reassign a revoked link to an unrelated resource.
     code = models.CharField(max_length=16, primary_key=True)
@@ -43,6 +49,7 @@ class RetiredCode(models.Model):
 
 class Share(models.Model):
     share_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    search_text = models.TextField(blank=True, default="", editable=False)
     members = models.JSONField(default=list, blank=True)
     short_code = models.CharField(max_length=6, unique=True, null=True, editable=False)
     private = models.BooleanField("私有", default=False)

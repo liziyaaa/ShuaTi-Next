@@ -197,8 +197,9 @@ function header() {
     } else b.removeAttribute("aria-current");
   });
   $("#identity").innerHTML = user
-    ? ico("me", "user-round", "我的账号")
+    ? `<button type="button" class="ico avatar-top" data-go="me" aria-label="我的账号">${avatarMarkup()}</button>`
     : btn("login", "登录", "account", "user-round");
+  paintAvatar($("#identity"), currentProfile().avatar);
 }
 function render() {
   header();
@@ -206,6 +207,7 @@ function render() {
     page
   ]();
   if (page === "run") restoreFill();
+  if (page === "me") paintAvatar(main, currentProfile().avatar);
 }
 const progress = (percent) =>
   `<div class="track"><span style="width:${percent}%"></span></div>`;
@@ -301,7 +303,7 @@ function courseList(list, term = "") {
         ${progressRing(done, total)}
         ${i("chevron-right", 19)}
       </summary>
-      <div>${items
+      <div>${archives ? "" : btn("shareCourse", "分享整门课", "course-share", "share-2", items[0].id)}${items
         .sort((a, b) => orderOf(a) - orderOf(b))
         .map(bankCard)
         .join("")}</div>
@@ -747,7 +749,8 @@ function menu(b) {
       `<div class="menu">${[
         ["edit", "编辑课程与章节", "pencil"],
         ["questions", "查看与修改题目", "book-text"],
-        ["share", "分享与版本管理", "share-2"],
+        ["share", "分享本章", "share-2"],
+        ...(!b.archive ? [["shareCourse", "分享整门课", "book-open"]] : []),
         ...(b.source ? [["updateBank", "检查共享更新", "download"]] : []),
         [
           "enable",
@@ -820,7 +823,7 @@ function editq(b, j) {
 function discover() {
   return (
     heading("发现", btn("code", "题库码", "soft accent", "layout-grid")) +
-    `<div class="search">${i("search", 18)}<input type="search" id="catalog" aria-label="搜索公开课程" placeholder="搜索公开课程" value="${e(search)}"></div>
+    `<div class="search">${i("search", 18)}<input type="search" id="catalog" aria-label="搜索公开课程" placeholder="搜索课程、章节或公开码" value="${e(search)}"></div>
  <h2>题库广场</h2><div id="shared" aria-live="polite">${catalogList()}</div>`
   );
 }
@@ -860,7 +863,12 @@ async function listCatalog() {
     $("#shared").innerHTML = catalogList();
   }
 }
-const url = (code) => location.origin + "/#share=" + code;
+const shareOrigin = ["localhost", "127.0.0.1", "[::1]"].includes(
+  location.hostname,
+)
+  ? location.origin
+  : "https://laowo.online";
+const url = (code) => shareOrigin + "/#share=" + code;
 function code() {
   modal(
     "输入题库码",
@@ -1055,7 +1063,7 @@ function manageShare(item) {
     "分享题库",
     `<div class="share-row"><strong>${e(heading)}</strong><small>${visibility[status]} · v${item.version}</small></div>` +
       (code
-        ? `<div class="share-code"><b>${e(code)}</b>${ico("copyCode", "copy", "复制题库码")}</div>
+        ? `<div class="share-code"><div><small>${item.shortCode ? "公开短码" : "访问码"}</small><b>${e(code)}</b></div>${ico("copyCode", "copy", "复制题库码")}</div>
       <input aria-label="分享链接" name="url" value="${e(url(code))}" readonly>
       <div class="share-actions">${btn("copy", "复制链接", "soft", "copy")}${btn("qr", "二维码", "soft", "layout-grid")}</div>`
         : "") +
@@ -1150,6 +1158,135 @@ async function showQr() {
       btn("backShare", "返回", "soft full"),
   );
 }
+const presets = ["hello", "focus", "finish", "search", "review", "empty"];
+const defaultProfile = { nickname: "捞我同学", avatar: "hello" };
+let cachedProfile = defaultProfile;
+function currentProfile() {
+  return user && profile.user === user && profile.nickname
+    ? profile
+    : cachedProfile;
+}
+function rememberProfile(result) {
+  if (!result.user || result.user !== user) return;
+  const { nickname, avatar } = result;
+  cachedProfile = { nickname, avatar };
+  try {
+    localStorage.setItem(
+      "laowoProfile",
+      JSON.stringify({ user, nickname, avatar }),
+    );
+  } catch {}
+}
+function avatarMarkup(value = currentProfile().avatar) {
+  return presets.includes(value)
+    ? `<img src="/duck-${value}.webp" alt="" class="avatar">`
+    : '<canvas width="128" height="128" class="avatar" aria-label="自定义头像"></canvas>';
+}
+function paintAvatar(parent, value) {
+  const canvas = parent.querySelector("canvas.avatar");
+  if (!canvas || typeof value !== "string" || value.length !== 87384) return;
+  try {
+    const rgba = Uint8ClampedArray.from(atob(value), (c) => c.charCodeAt(0));
+    canvas.getContext("2d").putImageData(new ImageData(rgba, 128, 128), 0, 0);
+  } catch {}
+}
+async function avatarPixels(file) {
+  if (
+    !file ||
+    !/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) ||
+    file.size > 15 * 1024 * 1024
+  )
+    throw Error("请选择 15 MB 以内的照片");
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw Error("无法读取照片，请换一张");
+  const size = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(
+    bitmap,
+    (bitmap.width - size) / 2,
+    (bitmap.height - size) / 2,
+    size,
+    size,
+    0,
+    0,
+    128,
+    128,
+  );
+  bitmap.close();
+  const pixels = ctx.getImageData(0, 0, 128, 128).data;
+  let raw = "";
+  for (let i = 0; i < pixels.length; i += 4096)
+    raw += String.fromCharCode(...pixels.subarray(i, i + 4096));
+  return btoa(raw);
+}
+function editProfile() {
+  if (!user || profile.user !== user) return auth();
+  const who = user;
+  let avatar = currentProfile().avatar;
+  modal(
+    "编辑资料",
+    `<div class="avatar-editor">
+ <div id="avatar-preview"></div>
+ <label class="text">上传头像<input type="file" id="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif"></label>
+ <div class="avatars">${presets.map((name, index) => `<button type="button" data-avatar="${name}" aria-label="头像 ${index + 1}">${avatarMarkup(name)}</button>`).join("")}</div></div>` +
+      field(
+        "用户名",
+        "nickname",
+        currentProfile().nickname,
+        'required maxlength="24" autocomplete="nickname"',
+      ) +
+      submit("保存"),
+    async (d, form) => {
+      if (who !== user || form.querySelector("#photo").disabled) return;
+      const result = await call("auth", {
+        op: "profile",
+        user,
+        nickname: d.nickname.trim(),
+        avatar,
+      });
+      if (who !== user) return;
+      profile = result;
+      rememberProfile(result);
+      close();
+      render();
+      toast("资料已保存");
+    },
+  );
+  const preview = $("#avatar-preview");
+  const choices = [...dlg.querySelectorAll("[data-avatar]")];
+  function pick(value) {
+    avatar = value;
+    preview.innerHTML = avatarMarkup(value);
+    paintAvatar(preview, value);
+    for (const button of choices)
+      button.setAttribute(
+        "aria-pressed",
+        String(button.dataset.avatar === value),
+      );
+  }
+  pick(avatar);
+  for (const button of choices)
+    button.onclick = () => pick(button.dataset.avatar);
+  const photo = $("#photo"),
+    saveButton = dlg.querySelector("[type=submit]");
+  photo.onchange = async () => {
+    if (!photo.files.length) return;
+    photo.disabled = saveButton.disabled = true;
+    choices.forEach((b) => (b.disabled = true));
+    try {
+      pick(await avatarPixels(photo.files[0]));
+    } catch (ex) {
+      error(ex);
+    } finally {
+      photo.value = "";
+      photo.disabled = saveButton.disabled = false;
+      choices.forEach((b) => (b.disabled = false));
+    }
+  };
+}
 function me() {
   const counts = banks.map(stats);
   const tiles = [
@@ -1164,7 +1301,7 @@ function me() {
   ];
   return (
     heading("我的") +
-    `<section class="card profile"><div class="row">${duck("hello", 68)}<div><h2>${e(user || "本机访客")}</h2>${user ? "" : "<small>记录保存在本机</small>"}</div>${user ? btn("logout", "退出", "soft", "log-out") : btn("login", "登录 / 注册", "soft accent")}</div>
+    `<section class="card profile"><div class="row">${user ? `<button class="profile-edit" aria-label="编辑资料" data-go="editProfile">${avatarMarkup()}<strong>${e(currentProfile().nickname)}</strong>${i("pencil", 16)}</button>` : duck("hello", 68) + "<div><h2>本机访客</h2><small>记录保存在本机</small></div>"}${user ? btn("logout", "退出", "soft", "log-out") : btn("login", "登录 / 注册", "soft accent")}</div>
  ${user && (pending() || status.startsWith("同步失败") || status.startsWith("请重新")) ? hint(pending() && !status.startsWith("同步失败") ? pending() + " 项待同步" : status) : ""}
   <div class="stats">${tiles.map(([k, v]) => `<div><b>${v}</b><small>${k}</small></div>`).join("")}</div></section>
  <h2>学习与数据</h2><section class="card menu">${[
@@ -1208,7 +1345,7 @@ function auth(signup = false, password = false) {
         ],
         signup ? "register" : "login",
       )}
-      <div class="credential">${i("user-round")}<input name="name" aria-label="邮箱或手机号" placeholder="${signup ? "邮箱或中国大陆手机号" : "邮箱、手机号或旧用户名"}" value="${e(name)}" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="150" required></div>`) +
+      <div class="credential">${i("user-round")}<input name="name" aria-label="邮箱或手机号" placeholder="邮箱或中国大陆手机号" value="${e(name)}" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="150" required></div>`) +
       passField(
         password ? "新密码" : "密码",
         "password",
@@ -1223,7 +1360,7 @@ function auth(signup = false, password = false) {
       const error = form.querySelector("#sign-error");
       error.textContent = "";
       if (!password) {
-        d.name = accountName(d.name, !signup);
+        d.name = accountName(d.name);
         if (!d.name) {
           error.textContent = "请输入有效的邮箱或中国大陆手机号";
           form.elements.name.focus();
@@ -1256,6 +1393,9 @@ async function sign(op, d = {}) {
   await writing;
   user = result.user;
   profile = result;
+  cachedProfile = defaultProfile;
+  localStorage.removeItem("laowoProfile");
+  rememberProfile(result);
   localStorage.setItem("account", user);
   state = await read(user);
   status = "";
@@ -1272,6 +1412,7 @@ async function sign(op, d = {}) {
 }
 async function identify() {
   profile = await call("auth");
+  rememberProfile(profile);
   if (user !== profile.user) status = "请重新登录以继续同步";
 }
 let syncing = false,
@@ -1505,6 +1646,8 @@ async function click(ev) {
     newq: () => editq(b, -1),
     code,
     share: () => share([b]),
+    shareCourse: () => share(active().filter((x) => x.course === b.course)),
+    editProfile,
     courses: selectCourses,
     mine: () => myShares(),
     manageShare: () => myShares(id),
@@ -1651,12 +1794,21 @@ document.addEventListener("input", (ev) => {
     );
   }
   if (el.id === "catalog") {
+    clearTimeout(catalogTimer);
+    if (ev.isComposing) return;
     search = el.value;
     catalog = null;
     $("#shared").innerHTML = catalogList();
-    clearTimeout(catalogTimer);
-    catalogTimer = setTimeout(listCatalog, 400);
+    catalogTimer = setTimeout(listCatalog, 260);
   }
+});
+document.addEventListener("compositionend", (ev) => {
+  if (ev.target.id === "catalog")
+    ev.target.dispatchEvent(new Event("input", { bubbles: true }));
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.id === "catalog" && ev.key === "Enter" && !ev.isComposing)
+    ev.target.blur();
 });
 for (const id of ["file", "restore"])
   $("#" + id).onchange = async (ev) => {
@@ -1711,6 +1863,10 @@ function applyTheme(id) {
 }
 async function boot() {
   applyTheme(localStorage.getItem("theme") || "default");
+  try {
+    const cached = JSON.parse(localStorage.getItem("laowoProfile"));
+    if (user && cached?.user === user) cachedProfile = cached;
+  } catch {}
   await openDB();
   state = await read(user);
   rebuild();

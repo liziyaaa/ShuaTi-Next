@@ -5,7 +5,6 @@ import re
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
-LOCAL = re.compile(r"[a-z0-9_]{3,30}")
 PHONE = re.compile(r"(?:(?:\+|00)86)?(1[3-9][0-9]{9})")
 EMAIL = re.compile(
     r"[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@"
@@ -13,7 +12,7 @@ EMAIL = re.compile(
 )
 
 
-def account_name(raw, *, legacy=False):
+def account_name(raw):
     if not isinstance(raw, str):
         return None
     name = raw.strip().lower()
@@ -27,9 +26,6 @@ def account_name(raw, *, legacy=False):
             validate_email(name)
         except ValidationError:
             return None
-        return name
-    # Allow previous usernames only during authentication.
-    if legacy and LOCAL.fullmatch(name):
         return name
     return None
 

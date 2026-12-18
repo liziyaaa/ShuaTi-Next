@@ -55,27 +55,34 @@ class ShareAdmin(admin.ModelAdmin):
                 )
                 return redirect(request.path)
             if decision:
-                if (
-                    decision == "approve"
-                    and obj.review == "pending"
-                    and obj.active
-                    and obj.owner.is_active
-                    and (not obj.expires or obj.expires > timezone.now())
-                ):
-                    obj.set_access("public")
-                    message = "已通过并公开"
-                elif decision == "reject" and (obj.review == "pending" or obj.listed):
-                    obj.set_access("rejected")
-                    message = "已移出广场"
-                else:
-                    self.message_user(request, "当前状态无法审核。", messages.ERROR)
-                    return redirect(request.path)
-                obj.save()
-                self.log_change(request, obj, f"{message} v{obj.version}")
-                self.message_user(request, message)
+                moderate(request, obj, decision)
                 return redirect("admin:study_share_changelist")
         context = {"reviewed": obj.updated.isoformat()}
         if obj.active and (obj.review == "pending" or obj.listed):
             body = obj.editions.get(version=obj.version).content
             context["chapters"] = body.get("banks", [body])
         return super().change_view(request, object_id, form_url, context)
+
+
+def moderate(request, obj, decision):
+    """Both admin views lock the version and verify the submitted timestamp first."""
+    if (
+        decision == "approve"
+        and obj.review == "pending"
+        and obj.active
+        and obj.owner.is_active
+        and (not obj.expires or obj.expires > timezone.now())
+    ):
+        obj.set_access("public")
+        message = "已通过并公开"
+    elif decision == "reject" and (obj.review == "pending" or obj.listed):
+        message = "已从广场下架" if obj.listed else "已驳回申请"
+        obj.set_access("rejected")
+    else:
+        messages.error(request, "当前状态无法审核")
+        return
+    obj.save()
+    admin.site.get_model_admin(Share).log_change(
+        request, obj, f"{message} v{obj.version}"
+    )
+    messages.success(request, message)
