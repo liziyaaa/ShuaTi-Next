@@ -35,7 +35,7 @@
 | 本机保存、判题、冲突和备份 | [data.js](../frontend/data.js) 的 `persist`、`materialize`、`correct`、`validateBackup` | `app.js` 的 `save`、`rebuild`、`backup` |
 | 登录、同步、分享 | `app.js` 的 `auth`、`sync`、`share` 与 `data.js` 的 `call` | [路由](../backend/config/urls.py)、[接口与校验](../backend/study/api.py)、[数据模型](../backend/study/models.py)、[后台](../backend/study/admin.py) |
 | 账号格式与用户数据 | [客户端校验](../frontend/account.js)、[服务端校验](../backend/study/accounts.py)、[数据概览](../backend/study/dashboard.py) | [管理页](../backend/study/templates/admin/overview.html)，仅限授权员工。仅统计非员工账号，活跃指登录或上传。 |
-| 桌面安装、缓存、更新 | [应用清单](../frontend/manifest.webmanifest)、[Service Worker](../frontend/sw.js) | `app.js` 的 `boot`、[Caddy 配置](../deploy/Caddyfile) |
+| 桌面安装、缓存、更新 | [用户端](../frontend/manifest.webmanifest) 保留 ID `/`，橙色挥手鸭。[管理端](../frontend/admin.webmanifest) 使用 `/admin/` 和蓝色盾牌鸭，启动至管理概览。 | [后台共用图标](../backend/study/templates/admin/app_icons.html) 覆盖登录页、概览、Django 管理界面。[离线缓存](../frontend/sw.js) 仅包含前台资源。 |
 | 环境、数据库、发布 | [设置](../backend/config/settings.py)、[依赖](../requirements.txt) | [部署](../deploy/install.sh)、[备份](../deploy/backup.sh)、[续期](../deploy/renew.sh) |
 
 ## 容易改错的地方

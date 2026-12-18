@@ -1,5 +1,5 @@
 const prefix = "shuati-next-",
-  cacheName = prefix + "007";
+  cacheName = prefix + "008";
 const shell = [
   "/",
   "/index.html",

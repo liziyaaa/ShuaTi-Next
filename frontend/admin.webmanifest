@@ -1,0 +1,21 @@
+{
+  "name": "捞我管理中心",
+  "short_name": "捞我管理",
+  "lang": "zh-CN",
+  "id": "/admin/",
+  "scope": "/admin/",
+  "start_url": "/admin/overview/",
+  "display": "standalone",
+  "theme_color": "#1162c9",
+  "background_color": "#f4f8fc",
+  "icons": [
+    { "src": "/admin-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/admin-512.png", "sizes": "512x512", "type": "image/png" },
+    {
+      "src": "/admin-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

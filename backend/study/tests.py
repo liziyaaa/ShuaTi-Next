@@ -107,6 +107,17 @@ class Platform(TestCase):
         self.send(AUTH, dict(op="login", name="Bob", password=pw), 400)
         self.assertEqual(self.client.get(AUTH).json()["user"], "")
 
+    def test_admin_app_icons(self):
+        self.client.logout()
+        login = self.client.get("/admin/login/")
+        self.alice.is_staff = True
+        self.alice.save()
+        self.client.force_login(self.alice)
+        pages = (login, self.client.get("/admin/"), self.client.get("/admin/overview/"))
+        for response in pages:
+            for asset in ("admin-32.png", "admin-180.png", "admin.webmanifest"):
+                self.assertContains(response, f'href="/{asset}"', count=1)
+
     def test_dashboard(self):
         url = "/admin/overview/"
         self.client.logout()
