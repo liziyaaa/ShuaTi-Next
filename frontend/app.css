@@ -567,16 +567,31 @@ input#catalog:focus {
   list-style: none;
   border-radius: var(--card);
 }
-.shared-item {
+.card.shared-item {
   width: 100%;
   margin: 14px auto;
+  padding: 0;
+  gap: 0;
+}
+.shared-item [data-go="fetch"] {
+  flex: 1;
+  min-width: 0;
+  padding: 16px 18px;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.shared-item [data-go="manageShare"] {
+  padding: 0 12px;
+  margin-right: 12px;
+  background: var(--tint);
+  font-size: 15px;
 }
 .course summary::-webkit-details-marker {
   display: none;
 }
 .course summary > svg,
 .bank button > svg,
-.shared-item > svg {
+.shared-item [data-go="fetch"] > svg {
   color: var(--muted);
   transition: rotate 0.25s;
 }
@@ -1512,7 +1527,10 @@ dialog .import-summary + .muted {
     position: absolute;
     z-index: 10;
     inset: auto 0 var(--dock-bottom);
-    width: min(460px, calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    width: min(
+      460px,
+      calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right))
+    );
     margin: auto;
     height: 66px;
     border-radius: 36px;
@@ -1926,11 +1944,14 @@ dialog label.inline {
   margin: 8px 0;
   letter-spacing: 0.07em;
 }
-.course-share {
+.course-actions {
   display: flex;
-  width: calc(100% - 32px);
+  gap: 8px;
   margin: 0 16px 8px;
-  min-height: 42px;
+}
+.course-actions button {
+  flex: 1;
+  min-height: 44px;
   align-items: center;
   gap: 8px;
   justify-content: center;
@@ -1961,7 +1982,7 @@ dialog label.inline {
   width: 92px;
   height: auto;
 }
-#shared .empty:has([data-go=discover]) img {
+#shared .empty:has([data-go="discover"]) img {
   display: none;
 }
 .avatar {

@@ -424,7 +424,10 @@ def share(request):
             default=3,
         )
         return Response(
-            [summary(x) for x in listing.order_by(rank, "-updated", "-pk")[:40]]
+            [
+                {**summary(x), "mine": x.owner_id == request.user.pk}
+                for x in listing.order_by(rank, "-updated", "-pk")[:40]
+            ]
         )
     d = request.data
     require(isinstance(d, dict))

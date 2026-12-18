@@ -257,6 +257,61 @@ class Platform(TestCase):
         )
         self.assertEqual(self.client.get(SHARE).json(), [])
 
+    def test_owner_removes_single_share_without_affecting_course(self):
+        single = self.send(SHARE, self.pub)
+        bundle = self.send(
+            SHARE,
+            dict(
+                user="alice",
+                op="publish",
+                banks=[
+                    dict(bank=self.id, data=self.bank),
+                    dict(bank=uid(), data={**self.bank, "chapter": "下一章"}),
+                ],
+            ),
+        )
+
+        def publish(item):
+            return self.send(
+                SHARE,
+                dict(
+                    op="access",
+                    user="alice",
+                    mode="public",
+                    version=1,
+                    shareId=item["shareId"],
+                ),
+            )
+
+        single, bundle = publish(single), publish(bundle)
+        public = self.client.get(SHARE).json()
+        self.assertEqual(len(public), 2)
+        for row in public:
+            self.assertTrue(row["mine"])
+            self.assertNotIn("members", row)
+            self.assertNotIn("owner", row)
+        self.assertNotIn(single["code"], str(public))
+        self.assertFalse(Client().get(SHARE).json()[0]["mine"])
+        revoke = dict(
+            op="revoke",
+            user="alice",
+            version=1,
+            updated=single["updated"],
+            shareId=single["shareId"],
+        )
+        self.client.force_login(self.bob)
+        self.assertFalse(self.client.get(SHARE).json()[0]["mine"])
+        self.send(SHARE, {**revoke, "user": "bob"}, 400)
+        self.client.force_login(self.alice)
+        self.send(SHARE, revoke)
+        for code in (single["shortCode"], single["code"]):
+            self.send(SHARE, dict(op="fetch", code=code), 404)
+        remaining = self.client.get(SHARE).json()
+        self.assertEqual([r["shareId"] for r in remaining], [bundle["shareId"]])
+        self.assertEqual(self.send(SHARE, dict(op="mine", user="alice")), [bundle])
+        saved = self.send(SHARE, dict(op="fetch", code=bundle["shortCode"]))
+        self.assertEqual(len(saved["data"]["banks"]), 2)
+
     def test_group_identifiers_rotation_and_privacy(self):
         members = [
             dict(bank=self.id, data=self.bank),

@@ -318,7 +318,10 @@ function courseList(list, term = "") {
         ${progressRing(done, total)}
         ${i("chevron-right", 19)}
       </summary>
-      <div>${archives ? "" : btn("shareCourse", "分享整门课", "course-share", "share-2", items[0].id)}${items
+      <div><div class="course-actions">
+        ${btn("manageCourse", "管理课程", "", "pencil", items[0].id)}
+        ${archives ? "" : btn("shareCourse", "分享整门课", "", "share-2", items[0].id)}
+      </div>${items
         .sort((a, b) => orderOf(a) - orderOf(b))
         .map(bankCard)
         .join("")}</div>
@@ -769,10 +772,10 @@ function menu(b) {
     b.course,
     hint(b.chapter + " · " + b.questions.length + " 题") +
       `<div class="menu">${[
-        ["edit", "编辑课程与章节", "pencil"],
+        ["edit", "编辑章节", "pencil"],
+        ["moveChapter", "移动章节", "folder"],
         ["questions", "查看与修改题目", "book-text"],
         ["share", "分享本章", "share-2"],
-        ...(!b.archive ? [["shareCourse", "分享整门课", "book-open"]] : []),
         ...(b.source ? [["updateBank", "检查共享更新", "download"]] : []),
         [
           "enable",
@@ -786,11 +789,109 @@ function menu(b) {
         .join("")}</div>`,
   );
 }
-function edit(b) {
-  modal("编辑题库", metadata(b) + submit("保存修改"), async (d) => {
-    await append([revision({ ...b, ...meta(d) }, b)]);
-    go("home");
+// Save all chapters in one local transaction. Never use the filtered DOM as membership.
+const membersOf = (course) => banks.filter((b) => b.course === course);
+async function saveDetails(parts, changes, whole = false) {
+  const course = changes.course ?? parts[0].course;
+  await save((s) => {
+    if (
+      parts.some((b) => get(b.id)?.head !== b.head) ||
+      (whole && membersOf(parts[0].course).length !== parts.length)
+    )
+      throw Error("课程已变化，请重新打开");
+    s.local = s.local.concat(
+      parts.map((b) => revision({ ...content(b), ...changes }, b)),
+    );
+    if (s.run && parts.some((b) => b.id === s.run.bank))
+      s.run = { ...s.run, data: { ...s.run.data, ...changes } };
   });
+  close();
+  render();
+  const target = [...document.querySelectorAll(".course")].find(
+    (el) => el.querySelector("summary strong").textContent === course,
+  );
+  if (target) {
+    target.open = true;
+    target.querySelector("summary").scrollIntoView({ block: "nearest" });
+  }
+}
+function manageCourse(b) {
+  const parts = membersOf(b.course);
+  const archived = parts.filter((x) => x.archive).length;
+  modal(
+    "管理课程",
+    hint(courseDetails(parts) + (archived ? ` · 含 ${archived} 章归档` : "")) +
+      field("课程名称", "course", b.course, 'required maxlength="120"') +
+      submit("保存名称") +
+      (parts.length < banks.length
+        ? btn("mergeCourse", "合并到其他课程", "text full", "folder", b.id)
+        : ""),
+    ({ course }) => renameCourse(parts, course.trim()),
+  );
+}
+function renameCourse(parts, course) {
+  if (!course) throw Error("请输入课程名称");
+  if (course === parts[0].course) return close();
+  const target = membersOf(course);
+  const apply = () => saveDetails(parts, { course }, true);
+  if (!target.length) return apply();
+  modal(
+    "合并课程",
+    courseSummary([...parts, ...target]) +
+      hint(
+        `合并后保留《${course}》和全部 ${parts.length + target.length} 章，同名章节各自保留。`,
+      ) +
+      submit("确认合并"),
+    apply,
+  );
+}
+function moveToCourse(b, whole) {
+  const parts = whole ? membersOf(b.course) : [b];
+  const destinations = groupCourses(banks).filter(
+    ([name]) => name !== b.course,
+  );
+  modal(
+    whole ? "合并课程" : "移动章节",
+    (whole ? courseSummary(parts) : hint(b.chapter || b.course)) +
+      '<label>目标课程<select name="target" required>' +
+      destinations
+        .map(
+          ([name, list], k) =>
+            `<option value="${k}">${e(name)}（${list.length} 章）</option>`,
+        )
+        .join("") +
+      (whole ? "" : '<option value="new">新建课程</option>') +
+      "</select></label>" +
+      (whole
+        ? ""
+        : field("新课程名称", "course", "", 'maxlength="120" required')) +
+      submit(whole ? "下一步" : "确认移动"),
+    (d) => {
+      const course =
+        d.target === "new" ? d.course.trim() : destinations[+d.target][0];
+      if (whole) return renameCourse(parts, course);
+      if (!course) throw Error("请输入课程名称");
+      if (d.target === "new" && membersOf(course).length)
+        throw Error("课程已存在，请直接选择");
+      return saveDetails(parts, { course });
+    },
+  );
+  if (!whole) {
+    const { target, course } = dlg.querySelector("form").elements;
+    target.onchange = () => {
+      course.parentElement.hidden = course.disabled = target.value !== "new";
+    };
+    target.onchange();
+  }
+}
+function edit(b) {
+  modal(
+    "编辑章节",
+    field("章节名称", "chapter", b.chapter, 'maxlength="120"') +
+      field("标签", "tags", b.tags.join("，"), 'placeholder="用逗号分隔"') +
+      submit("保存修改"),
+    (d) => saveDetails([b], { chapter: d.chapter.trim(), tags: tags(d.tags) }),
+  );
 }
 function questions(b) {
   modal(
@@ -865,10 +966,12 @@ function catalogList() {
   return catalog
     .map(
       (x, j) =>
-        `<button class="card shared-item c${j % 3}" data-go="fetch" data-id="${e(x.code)}">
+        `<div class="card shared-item c${j % 3}">
+    <button data-go="fetch" data-id="${e(x.code)}">
     <span class="book">${i(["wave", "book-open", "layout-grid"][j % 3], 24)}</span>
     <span class="bank-title"><strong>${e(x.course)}</strong><small>${x.chapters} 章 · v${x.version} · ${e(x.code)}</small></span>
-    ${i("chevron-right", 18)}</button>`,
+    ${x.mine && user ? "" : i("chevron-right", 18)}</button>
+    ${x.mine && user ? btn("manageShare", "管理", "text", "", x.shareId) : ""}</div>`,
     )
     .join("");
 }
@@ -1070,7 +1173,10 @@ async function publishParts(parts, item) {
   if (new Blob([JSON.stringify(body)]).size > 5000000)
     throw Error("分享内容过大，请分开分享");
   const result = await call("share", body);
-  if (who === user) manageShare(result);
+  if (who === user) {
+    manageShare(result);
+    if (page === "discover") listCatalog();
+  }
 }
 function manageShare(item) {
   selectedShare = item;
@@ -1083,7 +1189,7 @@ function manageShare(item) {
   const heading = item.course;
   modal(
     "分享题库",
-    `<div class="share-row"><strong>${e(heading)}</strong><small>${visibility[status]} · v${item.version}</small></div>` +
+    `<div class="share-row"><strong>${e(heading)}</strong><small>${item.chapters} 章 · ${visibility[status]} · v${item.version}</small></div>` +
       (code
         ? `<div class="share-code"><div><small>${item.shortCode ? "公开短码" : "访问码"}</small><b>${e(code)}</b></div>${ico("copyCode", "copy", "复制题库码")}</div>
       <input aria-label="分享链接" name="url" value="${e(url(code))}" readonly>
@@ -1118,7 +1224,7 @@ function manageShare(item) {
       (complete
         ? submit("发布新版本")
         : hint("请在有完整原题库的设备发布新版")) +
-      btn("revoke", "撤销分享", "text full"),
+      btn("revoke", "删除分享", "text full warn", "trash-2"),
     async () => {
       if (!complete) return;
       if (status === "public" && !profile.publish)
@@ -1136,7 +1242,10 @@ function shareAction(op, mode) {
   const item = selectedShare;
   const action = mode || op;
   const text = {
-    revoke: ["撤销分享", "所有链接立即失效，已保存的副本仍可使用。"],
+    revoke: [
+      "删除分享",
+      `删除《${item.course}》（${item.chapters} 章）的分享？题库码和链接将失效。个人题库、练习记录和已保存的副本都会保留。`,
+    ],
     rotate: [
       "更换题库码",
       "旧码、链接和二维码立即失效，已保存的副本仍可使用。",
@@ -1157,15 +1266,21 @@ function shareAction(op, mode) {
     const who = user;
     const updated = await call("share", { op, user, mode, ...shareRef(item) });
     if (user !== who) return;
+    if (page === "discover") listCatalog();
     if (op === "revoke") {
+      selectedShare = null;
       close();
-      toast("已撤销");
+      toast("已删除分享");
       return;
     }
     manageShare(updated);
   }
   if (mode === "code" && item.status !== "public") return apply();
-  modal(text[0], hint(text[1]) + submit("确认"), apply);
+  modal(
+    text[0],
+    hint(text[1]) + submit(op === "revoke" ? "确认删除" : "确认"),
+    apply,
+  );
 }
 async function showQr() {
   const item = selectedShare;
@@ -1662,6 +1777,9 @@ async function click(ev) {
       target.setAttribute("aria-pressed", String(show));
     },
     menu: () => menu(b),
+    manageCourse: () => manageCourse(b),
+    mergeCourse: () => moveToCourse(b, true),
+    moveChapter: () => moveToCourse(b, false),
     edit: () => edit(b),
     questions: () => questions(b),
     editq: () => editq(b, number),
@@ -1738,7 +1856,7 @@ async function click(ev) {
     remove: () =>
       ask(
         "删除题库",
-        "将移除此题库及相关记录。已同步的删除会传到其他设备，请先单独撤销分享。",
+        "将移除此题库及相关记录。已同步的删除会传到其他设备，分享需在「我的分享」中单独删除。",
         "确认删除",
         async () => {
           await append(
