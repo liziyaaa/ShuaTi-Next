@@ -2180,3 +2180,17 @@ html:has(.review-bar) {
     text-align: right;
   }
 }
+
+.shared-item .byline {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.byline span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

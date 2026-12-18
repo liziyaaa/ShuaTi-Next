@@ -9,7 +9,8 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as PasswordError
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Case, Q, When
+from django.db.models import Case, OuterRef, Q, Subquery, When
+from django.db.models.fields.json import KT
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
@@ -72,7 +73,16 @@ class Change(s.Serializer):
     id = s.UUIDField()
     bank = s.UUIDField()
     kind = s.ChoiceField(
-        choices=["bank", "delete", "answer", "star", "master", "archive", "exam"]
+        choices=[
+            "bank",
+            "delete",
+            "answer",
+            "star",
+            "master",
+            "archive",
+            "trash",
+            "exam",
+        ]
     )
     when = s.IntegerField(min_value=0, max_value=9999999999999)
 
@@ -96,7 +106,7 @@ class Change(s.Serializer):
                 )
         if k in ("star", "master", "answer"):
             a["qid"] = s.UUIDField().run_validation(d.get("qid"))
-        if k in ("star", "master", "answer", "archive"):
+        if k in ("star", "master", "answer", "archive", "trash"):
             require(isinstance(d.get("value"), bool))
             a["value"] = d["value"]
         if k == "exam":
@@ -263,7 +273,9 @@ def sync(request):
         ev, created = Event.objects.get_or_create(
             user=u, uid=data["id"], defaults={"payload": data}
         )
-        require(created or ev.payload == data, "操作编号冲突，请先备份")
+        require(
+            created or ev.payload == data, "操作编号冲突，请保留本机数据并联系管理员"
+        )
     rows = []
     size = 0
     more = False
@@ -293,9 +305,37 @@ def can_list(user):
     )
 
 
+def with_details(qs):
+    edition = Edition.objects.filter(
+        share_id=OuterRef("pk"), version=OuterRef("version")
+    )
+    return (
+        qs.annotate(
+            published=Subquery(edition.values("created")[:1]),
+            single_title=Subquery(
+                edition.annotate(name=KT("content__course")).values("name")[:1]
+            ),
+        )
+        .select_related("owner__profile")
+        .defer("owner__profile__avatar")
+    )
+
+
 def summary(obj, *, owner=False, code=None):
+    if not hasattr(obj, "published"):
+        obj = with_details(Share.objects).get(pk=obj.pk)
+    nickname = getattr(getattr(obj.owner, "profile", None), "nickname", "")
+    if (
+        not nickname
+        or nickname == obj.owner.username
+        or "@" in nickname
+        or nickname.replace("+", "").replace(" ", "").isdigit()
+    ):
+        nickname = "捞我同学"
     result = dict(
-        course=obj.title,
+        course=obj.single_title or obj.title,
+        uploader=nickname,
+        date=timezone.localdate(obj.published or obj.updated).isoformat(),
         shareId=str(obj.share_id),
         code=code or obj.short_code,
         version=obj.version,
@@ -386,8 +426,6 @@ def publish(user, d, owned, members, banks):
     obj.title = title if len(title) <= 200 else f"{courses[0]}等 {len(courses)} 门课程"
     if single:
         body = banks[0]
-        if body["chapter"]:
-            obj.title = (obj.title + " · " + body["chapter"])[:200]
     else:
         body = {
             "banks": [
@@ -426,7 +464,7 @@ def share(request):
         return Response(
             [
                 {**summary(x), "mine": x.owner_id == request.user.pk}
-                for x in listing.order_by(rank, "-updated", "-pk")[:40]
+                for x in with_details(listing).order_by(rank, "-updated", "-pk")[:40]
             ]
         )
     d = request.data
@@ -448,7 +486,9 @@ def share(request):
     check_owner(request)
     owned = live().filter(owner=request.user)
     if op == "mine":
-        return Response([summary(o, owner=True) for o in owned.order_by("-updated")])
+        return Response(
+            [summary(o, owner=True) for o in with_details(owned).order_by("-updated")]
+        )
     require(op in ("publish", "revoke", "rotate", "access"))
     if op == "publish":
         members, banks = publication(d)

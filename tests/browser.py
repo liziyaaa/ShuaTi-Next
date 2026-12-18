@@ -2,8 +2,8 @@
 
 import io
 import os
+import re
 import shutil
-import tempfile
 import uuid
 from pathlib import Path
 
@@ -220,17 +220,22 @@ with sync_playwright() as pw:
     expect(p.locator("main")).to_contain_text("0%")
     expect(p.locator(".score img")).to_have_attribute("src", "/duck-review.webp")
     button(p, "我的")
-    with p.expect_download() as dl:
-        button(p, "导出完整备份")
-    with tempfile.TemporaryDirectory() as d:
-        path = Path(d) / "test.json"
-        dl.value.save_as(path)
-        c2, p2 = launch(browser, 1280)
-        visual(p2, "desktop")
-        p2.locator("#restore").set_input_files(path)
-        button(p2, "确认替换")
-        expect(p2.locator("main")).to_contain_text("测试")
-    print("XLSX, offline cold restart, favorites, review, exam, backup OK", flush=True)
+    expect(p.get_by_text("导出完整备份")).to_have_count(0)
+    button(p, "题库")
+    button(p, "管理课程")
+    button(p, "删除整门课程")
+    button(p, "确认删除")
+    expect(p.locator("article")).to_have_count(0)
+    button(p, "我的")
+    button(p, "回收站")
+    p.locator("dialog [name=group]").check()
+    button(p, "恢复所选课程")
+    expect(p.locator("article")).to_have_count(1)
+    c.set_offline(False)
+    p2 = p
+    p2.set_viewport_size(dict(width=1280, height=840))
+    visual(p2, "desktop")
+    print("XLSX, offline cold restart, favorites, review, exam, recycle OK", flush=True)
     if os.getenv("TEST_PUBLISHER"):
         name = os.environ["TEST_PUBLISHER"]
         password = os.environ["TEST_PASSWORD"]
@@ -265,12 +270,18 @@ with sync_playwright() as pw:
         button(p4, "保存到本机")
         expect(p4.locator("article")).to_contain_text("3 题")
         print("Two independent devices and guest share OK")
-        button(p3, "发布新版本")
-        expect(p3.locator("dialog")).to_contain_text("v2")
+        with p3.expect_response(
+            lambda r: "/api/v1/share/" in r.url and r.status == 200
+        ) as published:
+            button(p3, "发布新版本")
+        assert published.value.json()["version"] == 2
+        expect(p3.locator(".share-row")).to_contain_text(
+            re.compile(r"\d{4}-\d{2}-\d{2}")
+        )
         button(p4, "管理题库")
         button(p4, "检查共享更新")
         button(p4, "更新本机副本")
-        expect(p4.locator("article")).to_contain_text("v2")
+        expect(p4.locator("article")).not_to_contain_text("v2")
         print("Explicit shared-bank update OK")
         button(p3, "关闭")
         c3.set_offline(True)
@@ -285,6 +296,24 @@ with sync_playwright() as pw:
             button(p2, "同步与本机题库")
             button(p2, "立即同步")
             expect(p2.locator(".stats b").first).to_have_text("7")
+        button(p3, "暂存退出")
+        button(p3, "管理课程")
+        button(p3, "删除整门课程")
+        with p3.expect_response(
+            lambda r: "/api/v1/sync/" in r.url and r.status == 200, timeout=15000
+        ):
+            p3.route("**/api/v1/sync/", lambda route: route.abort(), times=1)
+            button(p3, "确认删除")
+        button(p2, "同步与本机题库")
+        button(p2, "立即同步")
+        expect(p2.locator(".stats b").first).to_have_text("0")
+        button(p2, "回收站")
+        p2.locator("dialog [name=group]").check()
+        with p2.expect_response(lambda r: "/api/v1/sync/" in r.url and r.status == 200):
+            button(p2, "恢复所选课程")
+        button(p2, "我的")
+        expect(p2.locator(".stats b").first).to_have_text("7")
+        print("Retry after failed upload, second-device recycle and recovery OK")
         button(p2, "退出")
         button(p2, "退出登录")
         expect(p2.locator("main")).to_contain_text("本机访客")
@@ -340,7 +369,7 @@ with sync_playwright() as pw:
             f"识别 {len(data['questions'])} 题"
         )
         expect(p5.locator("[data-group]:checked")).to_have_count(len(data["banks"]))
-        p5.locator("[name=upload]").check()
+        expect(p5.locator("[name=upload]")).to_be_checked()
         visual(p5, "preview")
         check_dock(
             p5, ".confirm", ".preview-scroll", ".preview-scroll section:last-child"
@@ -461,12 +490,18 @@ with sync_playwright() as pw:
         guest.goto(next_url)
         button(guest, "更新本机题库码")
         expect(guest.locator("article")).to_have_count(len(data["banks"]))
-        button(p5, "发布新版本")
-        expect(p5.locator(".share-row")).to_contain_text("v2")
+        with p5.expect_response(
+            lambda r: "/api/v1/share/" in r.url and r.status == 200
+        ) as published:
+            button(p5, "发布新版本")
+        assert published.value.json()["version"] == 2
+        expect(p5.locator(".share-row")).to_contain_text(
+            re.compile(r"\d{4}-\d{2}-\d{2}")
+        )
         guest.goto(next_url)
         button(guest, "更新本机副本")
         expect(guest.locator("article")).to_have_count(len(data["banks"]))
-        expect(guest.locator("article").first).to_contain_text("v2")
+        expect(guest.locator("article").first).not_to_contain_text("v2")
         print(
             "Ordinary account, QR, real course bundle, guest progress isolation, rotation and update OK"
         )
@@ -491,6 +526,14 @@ with sync_playwright() as pw:
         print(
             "Email and phone signup, validation, full import, synced bank and progress OK"
         )
+        p7.goto(next_url)
+        expect(p7.locator("dialog [name=upload]")).to_be_checked()
+        with p7.expect_response(
+            lambda r: "/api/v1/sync/" in r.url and r.status == 200, timeout=30000
+        ) as saved:
+            button(p7, "保存到本机")
+        assert len(saved.value.request.post_data_json["events"]) == len(data["banks"])
+        print("Signed-in shared copy queued and saved to cloud OK")
         if os.getenv("TEST_PUBLISHER"):
             p8 = browser.new_page(viewport=dict(width=1280, height=830))
             p8.goto(base + "admin/overview/")
@@ -560,6 +603,10 @@ with sync_playwright() as pw:
             button(p5, "关闭")
             button(p5, "发现")
             expect(p5.locator("#shared [data-go=manageShare]")).to_have_count(1)
+            expect(p5.locator(".byline")).to_contain_text("复习中")
+            expect(p5.locator(".byline")).to_contain_text(
+                re.compile(r"\d{4}-\d{2}-\d{2}")
+            )
             visual(p5, "owner-list")
             button(p5, "管理")
             button(p5, "删除分享")
@@ -605,6 +652,16 @@ with sync_playwright() as pw:
             button(guest, "确认合并")
             expect(guest.locator(".course[open] article")).to_have_count(count)
             expect(guest.locator(".course[open]")).to_contain_text("章节改名")
+            expect(guest.locator("article")).to_have_count(len(data["banks"]))
+            button(guest, "管理课程")
+            button(guest, "删除整门课程")
+            expect(guest.locator("dialog")).to_contain_text(f"{count} 章")
+            button(guest, "确认删除")
+            expect(guest.locator("article")).to_have_count(len(data["banks"]) - count)
+            button(guest, "我的")
+            button(guest, "回收站")
+            guest.locator("dialog [name=group]").check()
+            button(guest, "恢复所选课程")
             expect(guest.locator("article")).to_have_count(len(data["banks"]))
             print("Filtered rename, cross-device progress, offline move and merge OK")
             print(

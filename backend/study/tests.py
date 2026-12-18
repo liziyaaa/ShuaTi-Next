@@ -5,7 +5,7 @@ from django.core.cache import cache
 from django.test import Client, TestCase
 from django.utils import timezone
 
-from .models import Edition, Event, Share
+from .models import Edition, Event, Profile, Share
 
 
 def uid():
@@ -170,6 +170,43 @@ class Platform(TestCase):
         self.client.force_login(self.bob)
         self.send(SYNC, payload, 400)
         self.assertEqual(self.send(SYNC, dict(user="bob"))["events"], [])
+
+    def test_recycle_sync(self):
+        events = [self.ev] + [
+            dict(kind="trash", value=v, when=10, id=uid(), bank=self.id)
+            for v in (True, False)
+        ]
+        self.send(SYNC, dict(user="alice", events=events))
+        restored = self.send(SYNC, dict(user="alice"))["events"]
+        self.assertEqual(restored[1:], events[1:])
+        self.send(
+            SYNC,
+            dict(user="alice", events=[{**events[1], "id": uid(), "value": "invalid"}]),
+            400,
+        )
+
+    def test_share_byline(self):
+        item = self.send(SHARE, self.pub)
+        self.send(
+            SHARE,
+            dict(
+                user="alice",
+                op="access",
+                mode="public",
+                version=1,
+                shareId=item["shareId"],
+            ),
+        )
+        Share.objects.update(title="课程 · 单元")
+        day = timezone.now() - timezone.timedelta(days=3)
+        Edition.objects.update(created=day)
+        self.assertEqual(self.client.get(SHARE).json()[0]["uploader"], "捞我同学")
+        Profile.objects.create(user=self.alice, nickname="作者")
+        row = Client().get(SHARE, {"search": "单元"}).json()[0]
+        self.assertEqual(row["course"], "课程")
+        self.assertEqual(row["date"], timezone.localdate(day).isoformat())
+        self.assertEqual(row["uploader"], "作者")
+        self.assertNotIn("alice", str(row))
 
     def test_sync_atomic(self):
         self.send(SYNC, dict(user="alice", events=[self.ev, {"kind": "delete"}]), 400)

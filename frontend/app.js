@@ -134,6 +134,7 @@ let page = "home",
   profile = {},
   state,
   banks = [],
+  trash = [],
   history = [],
   status = "",
   onlineReady = false;
@@ -149,7 +150,7 @@ const active = () => banks.filter((b) => !b.archive);
 const pending = () =>
   state.local.filter((x) => state.sync.includes(x.bank)).length;
 function rebuild() {
-  ({ banks, history } = materialize([...state.past, ...state.local]));
+  ({ banks, history, trash } = materialize([...state.past, ...state.local]));
 }
 let writing = Promise.resolve();
 function save(edit) {
@@ -162,7 +163,7 @@ function save(edit) {
     await persist(who, next, state.rev);
     state = next;
     rebuild();
-    if (user && pending()) later();
+    if (user && pending() && !syncing) later();
   });
   writing = task.catch(() => {});
   return task;
@@ -228,7 +229,7 @@ const progress = (percent) =>
   `<div class="track"><span style="width:${percent}%"></span></div>`;
 function resumeCard() {
   const r = state.run;
-  if (!r) return "";
+  if (!r || !get(r.bank)) return "";
   const detail = [
     r.data.chapter,
     `${r.index + 1} / ${r.data.questions.length} 题`,
@@ -268,7 +269,7 @@ function bankCard(b) {
   return `<article class="bank"><button data-go="${b.archive ? "archive" : "choose"}" data-id="${b.id}">
      <span class="book-icon">${i("book-text", 22)}</span>
      <span class="bank-title"><strong>${e(b.chapter || b.course)}</strong>
-     <small>${st.done ? "已练 " + st.done + " / " : ""}${st.total} 题${b.version ? " · v" + e(b.version) : ""}</small></span>
+     <small>${st.done ? "已练 " + st.done + " / " : ""}${st.total} 题</small></span>
      ${progressRing(st.done, st.total)}
      ${b.archive ? "取消归档" : i("chevron-right", 18)}</button>
      ${ico("menu", "ellipsis", "管理题库", b.id)}</article>`;
@@ -678,7 +679,7 @@ async function preview(file) {
         ? `<label class="inline"><input type="checkbox" name="dup" ${preserve ? "checked" : ""}>保留重复题</label>`
         : "") +
       (user
-        ? '<label class="inline"><input type="checkbox" name="upload">同步到当前账号</label>'
+        ? '<label class="inline"><input type="checkbox" name="upload" checked>云备份到当前账号</label>'
         : "") +
       (groups.length > 1
         ? '<label class="inline"><input type="checkbox" id="select-all" checked>全选</label>'
@@ -815,6 +816,52 @@ async function saveDetails(parts, changes, whole = false) {
     target.querySelector("summary").scrollIntoView({ block: "nearest" });
   }
 }
+function removeBanks(b, whole) {
+  const parts = whole ? membersOf(b.course) : [b];
+  const ids = new Set(parts.map((x) => x.id));
+  const name = whole ? b.course : b.chapter || b.course;
+  ask(
+    whole ? "删除整门课程" : "删除题库",
+    `《${name}》共 ${courseDetails(parts)}${parts.some((x) => x.archive) ? "，含归档章节" : ""}。${ids.has(state.run?.bank) ? "未完成的作答将结束。" : ""}可在「我的 → 回收站」恢复。已发布的分享不受影响。`,
+    "确认删除",
+    async () => {
+      await save((s) => {
+        if (
+          parts.some((x) => get(x.id)?.head !== x.head) ||
+          (whole && membersOf(b.course).length !== parts.length)
+        )
+          throw Error("课程已变化，请重新打开");
+        s.local = s.local.concat(
+          parts.map((x) => change("trash", x.id, { value: true })),
+        );
+        if (ids.has(s.run?.bank)) s.run = null;
+      });
+      go("home");
+      toast("已移入回收站");
+    },
+  );
+}
+function recycle() {
+  const groups = groupCourses(trash);
+  modal(
+    "回收站",
+    groups
+      .map(
+        ([name, parts], k) =>
+          `<label class="inline"><input type="checkbox" name="group" value="${k}">${e(name)}（${parts.length} 章）</label>`,
+      )
+      .join("") + submit("恢复所选课程"),
+    async (_, form) => {
+      const parts = new FormData(form)
+        .getAll("group")
+        .flatMap((k) => groups[k][1]);
+      if (!parts.length) throw Error("请选择课程");
+      await append(parts.map((x) => change("trash", x.id, { value: false })));
+      go("home");
+      toast("已恢复，原归档章节仍在归档中");
+    },
+  );
+}
 function manageCourse(b) {
   const parts = membersOf(b.course);
   const archived = parts.filter((x) => x.archive).length;
@@ -823,6 +870,7 @@ function manageCourse(b) {
     hint(courseDetails(parts) + (archived ? ` · 含 ${archived} 章归档` : "")) +
       field("课程名称", "course", b.course, 'required maxlength="120"') +
       submit("保存名称") +
+      btn("deleteCourse", "删除整门课程", "text full warn", "trash-2", b.id) +
       (parts.length < banks.length
         ? btn("mergeCourse", "合并到其他课程", "text full", "folder", b.id)
         : ""),
@@ -969,7 +1017,7 @@ function catalogList() {
         `<div class="card shared-item c${j % 3}">
     <button data-go="fetch" data-id="${e(x.code)}">
     <span class="book">${i(["wave", "book-open", "layout-grid"][j % 3], 24)}</span>
-    <span class="bank-title"><strong>${e(x.course)}</strong><small>${x.chapters} 章 · v${x.version} · ${e(x.code)}</small></span>
+    <span class="bank-title"><strong>${e(x.course)}</strong><small>${x.chapters} 章 · ${e(x.code)}</small><small class="byline"><span>${e(x.uploader)}</span>${e(x.date)}</small></span>
     ${x.mine && user ? "" : i("chevron-right", 18)}</button>
     ${x.mine && user ? btn("manageShare", "管理", "text", "", x.shareId) : ""}</div>`,
     )
@@ -1057,7 +1105,8 @@ async function download(code) {
             : [parts[0].chapter, parts[0].questions.length + " 题"]
                 .filter(Boolean)
                 .join(" · "),
-          "v" + result.version,
+          result.uploader,
+          result.date,
         ].join(" · "),
       ) +
       (updates
@@ -1067,12 +1116,24 @@ async function download(code) {
         : !added
           ? hint("当前已是最新版本")
           : "") +
+      (user && added
+        ? '<label class="inline"><input name="upload" type="checkbox" checked>云备份到当前账号</label>'
+        : "") +
       (changes.length ? submit(label) : btn("close", "知道了")),
-    async () => {
+    async (d) => {
       if (!changes.length || user !== who) return;
       if (changes.some((ev) => (get(ev.bank)?.head ?? null) !== ev.base))
         throw Error("本机题库已变化，请重新预览");
-      await append(changes);
+      await save((s) => {
+        s.local = s.local.concat(changes);
+        if (user && d.upload)
+          s.sync = [
+            ...new Set([
+              ...s.sync,
+              ...changes.filter((ev) => !ev.base).map((ev) => ev.bank),
+            ]),
+          ];
+      });
       go("home");
       toast("已保存到本机");
     },
@@ -1125,7 +1186,7 @@ async function myShares(id) {
           .map(
             (item) =>
               `<button type="button" class="line" data-go="manageShare" data-id="${e(item.shareId)}">
-      <span class="bank-title"><strong>${e(item.course)}</strong><small>${item.chapters} 章 · v${item.version} · ${visibility[item.status]}</small></span>${i("chevron-right", 18)}</button>`,
+      <span class="bank-title"><strong>${e(item.course)}</strong><small>${item.chapters} 章 · ${e(item.date)} · ${visibility[item.status]}</small></span>${i("chevron-right", 18)}</button>`,
           )
           .join("")
       : hint("暂无分享")) + btn("courses", "分享课程", "primary full", "plus"),
@@ -1189,7 +1250,7 @@ function manageShare(item) {
   const heading = item.course;
   modal(
     "分享题库",
-    `<div class="share-row"><strong>${e(heading)}</strong><small>${item.chapters} 章 · ${visibility[status]} · v${item.version}</small></div>` +
+    `<div class="share-row"><strong>${e(heading)}</strong><small>${item.chapters} 章 · ${visibility[status]}<br>${e(item.date)}</small></div>` +
       (code
         ? `<div class="share-code"><div><small>${item.shortCode ? "公开短码" : "访问码"}</small><b>${e(code)}</b></div>${ico("copyCode", "copy", "复制题库码")}</div>
       <input aria-label="分享链接" name="url" value="${e(url(code))}" readonly>
@@ -1426,6 +1487,16 @@ function editProfile() {
 }
 function me() {
   const counts = banks.map(stats);
+  const unprotected = banks.filter((b) => !state.sync.includes(b.id)).length;
+  const cloudNotice =
+    status.startsWith("同步失败") || status.startsWith("请重新")
+      ? status
+      : [
+          pending() ? pending() + " 项待同步" : "",
+          unprotected ? unprotected + " 章仅存本机" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
   const tiles = [
     [
       "累计作答",
@@ -1439,7 +1510,7 @@ function me() {
   return (
     heading("我的") +
     `<section class="card profile"><div class="row">${user ? `<button class="profile-edit" aria-label="编辑资料" data-go="editProfile">${avatarMarkup()}<strong>${e(currentProfile().nickname)}</strong>${i("pencil", 16)}</button>` : duck("hello", 68) + "<div><h2>本机访客</h2><small>记录保存在本机</small></div>"}${user ? btn("logout", "退出", "soft", "log-out") : btn("login", "登录 / 注册", "soft accent")}</div>
- ${user && (pending() || status.startsWith("同步失败") || status.startsWith("请重新")) ? hint(pending() && !status.startsWith("同步失败") ? pending() + " 项待同步" : status) : ""}
+ ${user && cloudNotice ? hint(cloudNotice) : ""}
   <div class="stats">${tiles.map(([k, v]) => `<div><b>${v}</b><small>${k}</small></div>`).join("")}</div></section>
  <h2>学习与数据</h2><section class="card menu">${[
    ...(user
@@ -1450,8 +1521,8 @@ function me() {
        ]
      : []),
    ["exams", "考试记录", "history"],
-   ["backup", "导出完整备份", "download"],
-   ["restore", "恢复新版备份", "upload"],
+   ...(trash.length ? [["recycle", "回收站", "trash-2"]] : []),
+   ...(!user ? [["restore", "恢复新版备份", "upload"]] : []),
    ["theme", "界面主题", "moon"],
    ["install", "添加到桌面", "smartphone"],
    ["version", "检查更新", "cloud-check"],
@@ -1553,13 +1624,15 @@ async function identify() {
   if (user !== profile.user) status = "请重新登录以继续同步";
 }
 let syncing = false,
-  laterTimer;
-function later() {
-  clearTimeout(laterTimer);
-  laterTimer = setTimeout(() => sync(), 1700);
+  laterTimer,
+  retryDelay = 5000;
+function later(delay = 1200) {
+  if (!laterTimer) laterTimer = setTimeout(sync, delay);
 }
 async function sync() {
-  if (!user || syncing) return;
+  clearTimeout(laterTimer);
+  laterTimer = null;
+  if (!user || syncing || !state) return;
   syncing = true;
   const who = user;
   try {
@@ -1571,7 +1644,9 @@ async function sync() {
         events = batch(state.local, state.sync);
       const res = await call("sync", { user, cursor, events });
       if (user !== who) return;
-      if (!events.length && !res.events.length && !res.more) break;
+      if (!events.length && !res.events.length && !res.more && !pending())
+        break;
+      if (events.length && !res.events.length) throw Error("云端未确认写入");
       const ids = new Set(res.events.map((ev) => ev.id));
       await save((s) => {
         if (cursor !== s.cursor) throw Error("同步游标变化，请重试");
@@ -1582,11 +1657,20 @@ async function sync() {
       });
       more = res.more || pending() > 0;
     }
-    status = "已同步所选题库 · " + time(Date.now());
+    if (user !== who) return;
+    retryDelay = 5000;
+    status = "上次同步成功 · " + time(Date.now());
   } catch (ex) {
+    if (user !== who) return;
+    if (navigator.onLine && !ex.message.includes("重新登录")) {
+      later(retryDelay);
+      retryDelay = Math.min(120000, retryDelay * 2);
+    }
     status = "同步失败 · " + ex.message + "，本机记录已保留";
   } finally {
     syncing = false;
+    if (user && (user !== who || (pending() && !status.startsWith("同步失败"))))
+      later();
     if (
       user === who &&
       page !== "run" &&
@@ -1612,7 +1696,9 @@ async function sync() {
 }
 async function options(auto = false) {
   const guest = await read(""),
-    g = materialize(guest.local).banks.filter((b) => !get(b.id));
+    g = materialize(guest.local).banks.filter(
+      (b) => !get(b.id) && !trash.some((x) => x.id === b.id),
+    );
   const local = banks.filter((b) => !state.sync.includes(b.id));
   if (auto && !g.length && !local.length) return;
   const choices = (bs, title) =>
@@ -1627,7 +1713,7 @@ async function options(auto = false) {
       : "";
   modal(
     "同步与本机题库",
-    (status.startsWith("同步失败") ? hint(status) : "") +
+    (status ? hint(status) : "") +
       (g.length + local.length > 1
         ? '<label class="inline"><input type="checkbox" id="sync-all">全选</label>'
         : "") +
@@ -1657,24 +1743,6 @@ async function options(auto = false) {
   bindSelection(dlg.querySelector("#sync-all"), [
     ...dlg.querySelectorAll("input[type=checkbox][name]"),
   ]);
-}
-function backup() {
-  const blob = new Blob(
-    [
-      JSON.stringify({
-        format: "shuati-next",
-        version: 1,
-        events: state.past.concat(state.local),
-        run: state.run,
-      }),
-    ],
-    { type: "application/json" },
-  );
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "刷题备份-" + new Date().toISOString().slice(0, 10) + ".json";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 function exams() {
   modal(
@@ -1810,7 +1878,6 @@ async function click(ev) {
     revoke: () => shareAction("revoke"),
     pick: () => $("#file").click(),
     restore: () => $("#restore").click(),
-    backup,
     exams,
     theme,
     install,
@@ -1853,28 +1920,23 @@ async function click(ev) {
       await append([change("archive", b.id, { value: !b.archive })]);
       go("home");
     },
-    remove: () =>
-      ask(
-        "删除题库",
-        "将移除此题库及相关记录。已同步的删除会传到其他设备，分享需在「我的分享」中单独删除。",
-        "确认删除",
-        async () => {
-          await append(
-            [change("delete", b.id)],
-            state.run?.bank === b.id ? null : undefined,
-          );
-          go("home");
-        },
-      ),
+    remove: () => removeBanks(b, false),
+    deleteCourse: () => removeBanks(b, true),
+    recycle,
     login: () => auth(),
     register: () => auth(true),
     password: () => auth(false, true),
     logout: () =>
       ask(
         "退出当前账号",
-        "本机会保留此账号的数据，下次登录后可继续使用。离线时请勿在共用设备上登录。",
+        pending() || banks.some((b) => !state.sync.includes(b.id))
+          ? "还有数据未备份，退出后仅在本机保留。建议先同步。"
+          : "本机保留账号数据，下次登录后可继续使用。",
         "退出登录",
-        () => sign("logout"),
+        async () => {
+          if (pending() && navigator.onLine) await sync();
+          await sign("logout");
+        },
       ),
     sync: options,
     enable: () =>
@@ -1961,7 +2023,7 @@ for (const id of ["file", "restore"])
       const backup = validateBackup(JSON.parse(await f.text()));
       ask(
         "恢复本机备份",
-        "将替换本机访客题库和练习记录。建议先导出一份当前备份。",
+        "将替换本机访客题库、回收站和练习记录。请先登录并同步需要保留的题库。",
         "确认替换",
         async () => {
           await save((s) => Object.assign(s, backup));
@@ -1978,7 +2040,7 @@ window.addEventListener("storage", (ev) => {
   if (ev.key === "account") location.reload();
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && user && state) sync();
+  if (user && state && (!document.hidden || pending())) sync();
 });
 function handleLink() {
   if (location.hash.startsWith("#share=")) {
@@ -2036,8 +2098,8 @@ async function boot() {
       })
       .catch(console.warn);
   }
+  if (user) await sync();
   if (location.hash.startsWith("#share=")) handleLink();
-  else if (user) sync();
-  else identify().catch(() => {});
+  else if (!user) identify().catch(() => {});
 }
 boot().catch(error);

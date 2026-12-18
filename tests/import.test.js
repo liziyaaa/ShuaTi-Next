@@ -238,3 +238,27 @@ test("旧客户端首次打开短码时仍能识别原始长码", async () => {
   assert.equal(plan.added, 0);
   assert.equal(plan.changes[0].bank, initial.bank);
 });
+
+test("回收站保留章节、归档、答题与考试记录", () => {
+  const a = revision({
+    course: "A",
+    chapter: "B",
+    tags: [],
+    questions: [parseRow(["____", "1"]).q],
+  });
+  const events = [
+    a,
+    change("archive", a.bank, { value: true }),
+    change("answer", a.bank, { qid: a.data.questions[0].id, value: true }),
+    change("exam", a.bank, { data: a.data }),
+    change("trash", a.bank, { value: true }),
+  ];
+  const hidden = materialize(events);
+  assert.equal(hidden.banks.length, 0);
+  assert.equal(hidden.history.length, 0);
+  assert.equal(hidden.trash.length, 1);
+  assert.deepEqual(
+    materialize([...events, change("trash", a.bank, { value: false })]),
+    materialize(events.slice(0, -1)),
+  );
+});

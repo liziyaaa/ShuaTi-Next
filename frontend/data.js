@@ -3,6 +3,7 @@ export const kinds = [
   "bank",
   "delete",
   "archive",
+  "trash",
   "answer",
   "master",
   "star",
@@ -44,6 +45,7 @@ export const isId = (id) =>
 export function materialize(events) {
   const map = new Map(),
     removed = new Set(),
+    trashed = new Set(),
     history = [];
   for (const ev of events) {
     const { bank: id, kind, data, qid, value } = ev;
@@ -53,6 +55,11 @@ export function materialize(events) {
       continue;
     }
     if (removed.has(id)) continue;
+    if (kind === "trash") {
+      if (value) trashed.add(id);
+      else trashed.delete(id);
+      continue;
+    }
     if (kind === "exam") {
       history.push(ev);
       continue;
@@ -104,8 +111,11 @@ export function materialize(events) {
     }
   }
   return {
-    banks: [...map.values()].reverse(),
-    history: history.filter((e) => !removed.has(e.bank)).reverse(),
+    banks: [...map.values()].reverse().filter((b) => !trashed.has(b.id)),
+    trash: [...map.values()].filter((b) => trashed.has(b.id)),
+    history: history
+      .filter((e) => !removed.has(e.bank) && !trashed.has(e.bank))
+      .reverse(),
   };
 }
 export const content = ({ course, chapter, tags, questions }) => ({
@@ -204,7 +214,7 @@ export function validateBackup(x) {
     if (e.version != null && !Number.isSafeInteger(e.version)) fail();
     if (["answer", "star", "master"].includes(e.kind) && !isId(e.qid)) fail();
     if (
-      ["answer", "star", "master", "archive"].includes(e.kind) &&
+      ["answer", "star", "master", "archive", "trash"].includes(e.kind) &&
       typeof e.value !== "boolean"
     )
       fail();
